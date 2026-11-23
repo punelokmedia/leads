@@ -35,8 +35,10 @@ const twilioConfig = (purpose) => {
   const env = process.env;
   const serviceSid = (purpose === PHONE_OTP_PURPOSE.PHONE_CHANGE && env.TWILIO_VERIFY_PHONE_CHANGE_SERVICE_SID) || env.TWILIO_VERIFY_SERVICE_SID;
   let username, password;
-  if (env.TWILIO_API_KEY_SID && env.TWILIO_API_KEY_SECRET) [username, password] = [env.TWILIO_API_KEY_SID, env.TWILIO_API_KEY_SECRET];
-  else if (env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN) [username, password] = [env.TWILIO_ACCOUNT_SID, env.TWILIO_AUTH_TOKEN];
+  // Account SID + auth token names the billed account explicitly, so it wins over an API key
+  // (an API key silently acts as whichever account created it).
+  if (env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN) [username, password] = [env.TWILIO_ACCOUNT_SID, env.TWILIO_AUTH_TOKEN];
+  else if (env.TWILIO_API_KEY_SID && env.TWILIO_API_KEY_SECRET) [username, password] = [env.TWILIO_API_KEY_SID, env.TWILIO_API_KEY_SECRET];
   if (!serviceSid || !username || !password) return null;
   return { serviceSid, authorization: 'Basic ' + Buffer.from(`${username}:${password}`).toString('base64') };
 };
@@ -54,6 +56,14 @@ export function phoneOtpProvider(purpose = PHONE_OTP_PURPOSE.LOGIN) {
 
 export const toE164India = (tenDigitPhone) => `+91${tenDigitPhone}`;
 const maskPhone = (phone) => `******${String(phone).slice(-4)}`;
+// Identifies which Twilio credentials a deployment uses (last 4 chars of non-secret SIDs only).
+const tail = (value) => (value ? `…${String(value).slice(-4)}` : 'unset');
+const twilioIdentity = (purpose) => {
+  const env = process.env;
+  const service = (purpose === PHONE_OTP_PURPOSE.PHONE_CHANGE && env.TWILIO_VERIFY_PHONE_CHANGE_SERVICE_SID) || env.TWILIO_VERIFY_SERVICE_SID;
+  const auth = env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN ? 'authToken' : `apiKey ${tail(env.TWILIO_API_KEY_SID)}`;
+  return `account ${tail(env.TWILIO_ACCOUNT_SID)}, service ${tail(service)}, ${auth}`;
+};
 export const hashLocalCode = (code, binding) =>
   crypto.createHash('sha256').update(`${binding.purpose}:${binding.phoneNumber}:${code}`).digest('hex');
 
@@ -83,7 +93,7 @@ async function twilioRequest(purpose, path, form) {
 export async function startTwilioVerification({ purpose, phoneNumber }) {
   const result = await twilioRequest(purpose, 'Verifications', { To: toE164India(phoneNumber), Channel: 'sms' });
   if (!result.ok || result.body?.status !== 'pending' || !result.body?.sid) {
-    console.error(`Twilio Verify send rejected for ${maskPhone(phoneNumber)}: HTTP ${result.status}, code ${result.body?.code ?? 'n/a'}`);
+    console.error(`Twilio Verify send rejected for ${maskPhone(phoneNumber)}: HTTP ${result.status}, code ${result.body?.code ?? 'n/a'}, message: ${result.body?.message ?? 'n/a'} [${twilioIdentity(purpose)}]`);
     throw new SmsProviderError('Twilio did not accept the verification request.', { status: result.status, providerCode: result.body?.code });
   }
   return { verificationSid: result.body.sid };
@@ -98,7 +108,7 @@ export async function checkTwilioVerification({ purpose, phoneNumber, code, veri
   // 404: no pending verification (expired, already approved or too many attempts).
   if (result.status === 404) return false;
   if (!result.ok) {
-    console.error(`Twilio Verify check failed for ${maskPhone(phoneNumber)}: HTTP ${result.status}, code ${result.body?.code ?? 'n/a'}`);
+    console.error(`Twilio Verify check failed for ${maskPhone(phoneNumber)}: HTTP ${result.status}, code ${result.body?.code ?? 'n/a'}, message: ${result.body?.message ?? 'n/a'} [${twilioIdentity(purpose)}]`);
     throw new SmsProviderError('Twilio verification check failed.', { status: result.status, providerCode: result.body?.code });
   }
   const { status, valid, to, sid } = result.body ?? {};

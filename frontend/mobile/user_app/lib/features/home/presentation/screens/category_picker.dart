@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:user_app/features/home/infra/category_controller.dart';
 import 'package:user_app/features/home/shared/home_providers.dart';

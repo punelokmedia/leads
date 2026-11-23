@@ -2,6 +2,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:hooks_riverpod/legacy.dart';
 import 'package:user_app/core/network/dio_provider.dart';
+
 import '../domain/auth_model.dart';
 import '../infra/auth_repository.dart';
 import '../infra/auth_controller.dart';
@@ -44,12 +45,18 @@ final isLoggedInProvider = StateNotifierProvider<AuthStateNotifier, bool>((
 });
 
 // 2. API & Controller Logic
+final firebasePhoneLoginProvider = Provider<bool>((ref) => false);
+
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   final dio = ref.watch(dioProvider);
   final storage = ref.watch(
     storageProvider,
   ); // ✅ Ensure you fetch the storage provider
-  return AuthRepository(dio, storage); // ✅ Pass both to the repository
+  return AuthRepository(
+    dio,
+    storage,
+    useFirebasePhoneLogin: ref.watch(firebasePhoneLoginProvider),
+  );
 });
 
 final authControllerProvider = StateNotifierProvider<AuthController, AuthState>(

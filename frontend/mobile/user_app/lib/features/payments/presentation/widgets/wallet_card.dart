@@ -2,7 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../app/app_router.dart';
 import '../../../preview/figma_widgets.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'wallet_amount_dialog.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';

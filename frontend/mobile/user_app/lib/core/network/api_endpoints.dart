@@ -19,6 +19,9 @@ class ApiEndpoints {
   static const String googleAuth = '$_auth/google';
   static const String requestOtpSession = '$_auth/mobile/request-otp-session';
   static const String verifyOtp = '$_auth/mobile/verify-otp';
+  static const String firebasePhoneLogin = '$_auth/mobile/firebase-phone-login';
+  static const String firebasePhoneSession =
+      '$_auth/mobile/firebase-phone-session';
   static const String verifyOtpSession = '$_auth/mobile/verify-otp-session';
   static const String completeProfile = '$_auth/mobile/complete-profile';
   static const String getAllCities = '$_apiV1/cities/get-all-cities';

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../payments/presentation/widgets/wallet_card.dart';
@@ -107,8 +107,9 @@ class _EditProfilePreviewState extends ConsumerState<EditProfilePreview> {
     setState(() => locating = true);
     try {
       final cached = ref.read(startupLocationProvider).asData?.value;
-      if (cached != null && cached.addressText.isEmpty)
+      if (cached != null && cached.addressText.isEmpty) {
         ref.invalidate(startupLocationProvider);
+      }
       final location = await ref.read(startupLocationProvider.future);
       if (!mounted) return;
       if (location.addressText.isEmpty) {
@@ -124,7 +125,7 @@ class _EditProfilePreviewState extends ConsumerState<EditProfilePreview> {
       }
       fillLocation(location, replace: true);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
@@ -132,6 +133,7 @@ class _EditProfilePreviewState extends ConsumerState<EditProfilePreview> {
             ),
           ),
         );
+      }
     } finally {
       if (mounted) setState(() => locating = false);
     }

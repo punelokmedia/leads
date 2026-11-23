@@ -1,5 +1,5 @@
 import 'package:go_router/go_router.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../core/theme/app_page_transition.dart';
 import 'package:user_app/features/auth/presentation/screens/account_created_screen.dart';
 import 'package:user_app/features/address/presentation/screens/add_address_screen.dart';

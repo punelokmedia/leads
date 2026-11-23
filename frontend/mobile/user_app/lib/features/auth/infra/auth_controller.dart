@@ -5,6 +5,7 @@ import 'package:hooks_riverpod/legacy.dart';
 import 'package:user_app/core/errors/error_handler.dart'; // Import your error handler
 import 'package:user_app/features/auth/shared/auth_providers.dart';
 import 'package:user_app/features/cart/shared/cart_providers.dart';
+
 import '../domain/auth_model.dart';
 import 'auth_repository.dart';
 import '../shared/profile_draft_provider.dart';
@@ -62,7 +63,7 @@ class AuthController extends StateNotifier<AuthState> {
       // Since your API returns the OTP in the response (useful for testing),
       // we can extract it and pass it to the success callback.
       final data = response['data'] as Map<String, dynamic>;
-      final String otpCode = data['otp'].toString();
+      final String otpCode = data['otp']?.toString() ?? '';
 
       onSuccess(otpCode);
     } catch (e) {
@@ -87,7 +88,7 @@ class AuthController extends StateNotifier<AuthState> {
       state = state.copyWith(isLoading: false);
 
       final data = response['data'] as Map<String, dynamic>;
-      final String otpCode = data['otp'].toString();
+      final String otpCode = data['otp']?.toString() ?? '';
 
       onSuccess(otpCode);
     } catch (e) {

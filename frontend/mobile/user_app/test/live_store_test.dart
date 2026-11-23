@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:dio/dio.dart';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:user_app/features/home/presentation/widgets/home_banner_carousel.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:user_app/features/preview/live_store.dart';

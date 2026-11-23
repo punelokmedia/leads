@@ -1,5 +1,5 @@
 import 'package:user_app/features/preview/figma_widgets.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:user_app/features/preview/preview_app.dart';

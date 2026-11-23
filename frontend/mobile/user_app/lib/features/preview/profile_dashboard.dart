@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'profile_design.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'preview_data.dart';

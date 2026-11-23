@@ -13,7 +13,7 @@ import '../auth/shared/auth_providers.dart';
 import 'saved_leads_screen.dart';
 import 'package:go_router/go_router.dart';
 import '../../app/app_router.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:user_app/features/payments/presentation/widgets/wallet_card.dart';
 import 'package:user_app/features/profile/presentation/widgets/referral_section.dart';
@@ -456,8 +456,9 @@ class _PreviewHomeState extends State<PreviewHome> {
               tab = index == 1 ? 'Joined' : 'All';
               if (index == 0) _resetLeadFilters();
             });
-            if (store.isLive)
+            if (store.isLive) {
               GoRouter.maybeOf(context)?.go(AppRouter.primaryTabPaths[index]);
+            }
           },
         ),
       ),
@@ -564,8 +565,9 @@ class _PreviewHomeState extends State<PreviewHome> {
               tab = index == 1 ? 'Joined' : 'All';
               if (index == 0) _resetLeadFilters();
             });
-            if (store.isLive)
+            if (store.isLive) {
               GoRouter.maybeOf(context)?.go(AppRouter.primaryTabPaths[index]);
+            }
           },
         ),
       ),

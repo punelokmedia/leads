@@ -1,6 +1,6 @@
 import 'dart:io';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
@@ -83,7 +83,7 @@ class _ReceiptButtonState extends ConsumerState<ReceiptButton> {
                       try {
                         await savePaymentReceipt(ref.read(dioProvider), id);
                       } catch (_) {
-                        if (context.mounted)
+                        if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                               content: Text(
@@ -91,6 +91,7 @@ class _ReceiptButtonState extends ConsumerState<ReceiptButton> {
                               ),
                             ),
                           );
+                        }
                       } finally {
                         if (mounted) setState(() => busy = false);
                       }

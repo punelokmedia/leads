@@ -2,8 +2,9 @@
 
 import 'dart:async';
 import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:user_app/app/app_router.dart';
@@ -42,6 +43,9 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
   void initState() {
     super.initState();
     _startTimer();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _hasAutomaticCredential) _onVerify();
+    });
   }
 
   void _startTimer() {
@@ -70,6 +74,10 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
 
   String get _otp => _controllers.map((c) => c.text).join();
 
+  bool get _hasAutomaticCredential => ref
+      .read(authRepositoryProvider)
+      .hasAutomaticPhoneCredential(widget.phoneNumber);
+
   void _onOtpChanged(String value, int index) {
     if (value.length == 1 && index < 5) {
       _focusNodes[index + 1].requestFocus();
@@ -78,7 +86,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
 
   void _onVerify() {
     if (ref.read(authIsLoadingProvider)) return;
-    if (!RegExp(r'^\d{6}$').hasMatch(_otp)) {
+    if (!_hasAutomaticCredential && !RegExp(r'^\d{6}$').hasMatch(_otp)) {
       SnackbarHelper.showWarning(context, 'Enter complete 6-digit OTP');
       return;
     }
@@ -122,6 +130,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
       }
       _startTimer();
       _focusNodes.first.requestFocus();
+      if (_hasAutomaticCredential) _onVerify();
     }
 
     final controller = ref.read(authControllerProvider.notifier);

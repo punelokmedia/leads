@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil_plus/flutter_screenutil_plus.dart';
 import 'package:user_app/core/theme/app_text_styles.dart';
@@ -14,7 +14,6 @@ TextStyle _fieldStyle(BuildContext context) => AppTextStyles.poppins(
 InputDecoration _fieldDeco(
   BuildContext context, {
   required String hint,
-  bool readOnly = false,
 }) => InputDecoration(
   hintText: hint,
   hintStyle: _fieldStyle(context),
@@ -64,7 +63,7 @@ class ProfileTextField extends StatelessWidget {
       readOnly: readOnly,
       inputFormatters: inputFormatters,
       style: _fieldStyle(context),
-      decoration: _fieldDeco(context, hint: hint, readOnly: readOnly),
+      decoration: _fieldDeco(context, hint: hint),
     ),
   );
 }

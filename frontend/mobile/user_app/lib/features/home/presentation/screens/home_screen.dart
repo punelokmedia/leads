@@ -3,7 +3,7 @@ import 'dart:developer';
 import 'package:user_app/features/home/infra/category_controller.dart';
 import 'package:user_app/features/home/presentation/screens/category_picker.dart';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:flutter_screenutil_plus/flutter_screenutil_plus.dart';
 import 'package:go_router/go_router.dart';

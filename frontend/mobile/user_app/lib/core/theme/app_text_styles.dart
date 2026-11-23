@@ -1,7 +1,7 @@
 // Font helpers – Montserrat is the primary brand font (new color scheme).
 // Poppins, Roboto, InstrumentSans, Inter are preserved for backward compat.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 class AppTextStyles {

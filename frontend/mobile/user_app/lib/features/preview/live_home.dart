@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../app/app_router.dart';
@@ -83,8 +83,9 @@ class LiveHome extends ConsumerWidget {
       if (store.openingCheckout ||
           store.leadActionBusy ||
           lead.joined ||
-          lead.closed)
+          lead.closed) {
         return;
+      }
       if (!store.signedIn) {
         await context.push(AppRouter.login);
         return;
@@ -123,9 +124,7 @@ class LiveHome extends ConsumerWidget {
         detailContext.go(AppRouter.paymentsuccessPath, extra: orderId);
         return;
       }
-      final data = failure is DioException
-          ? (failure as DioException).response?.data
-          : null;
+      final data = failure is DioException ? failure.response?.data : null;
       final code = data is Map ? data['code'] : null;
       if (code == 'INSUFFICIENT_BALANCE' || code == 'MEMBERSHIP_REQUIRED') {
         final needsMoney = code == 'INSUFFICIENT_BALANCE';

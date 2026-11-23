@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:dio/dio.dart';
 import 'package:user_app/core/network/dio_provider.dart';
@@ -76,6 +76,7 @@ void main() {
         call,
       ) async {
         opened.add(call);
+        return null;
       });
       addTearDown(
         () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(

@@ -2,6 +2,8 @@ import { OAuthHandoff } from '../Models/oauth-handoff.model.js';
 import { MEMBERSHIP_PRICE_INR } from '../Config/membership.js';
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
+import { getApps, initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
 import {
   PHONE_OTP_PURPOSE,
   PHONE_OTP_TTL_MS,
@@ -805,40 +807,106 @@ const verifyMobileOtp = async (req, res) => {
     );
     if (!user) return invalidOtp(res);
 
-    const isNewUser = user.firstname === "New" && user.lastname === "User";
-    const needsProfile =
-      !user.businessName ||
-      !user.workType ||
-      !user.city ||
-      isNewUser;
-
-    const token = jwt.sign({ id: user._id, sv: user.sessionVersion ?? 0 }, process.env.JWT_SECRET, {
-      expiresIn: req.header?.("X-Web-Session") === "1" ? "5d" : "7d",
-    });
-
-    return res.status(200).json({
-      success: true,
-      code: "LOGIN_SUCCESS",
-      message: "Mobile login successful.",
-      token,
-      data: {
-        _id: user._id,
-        firstname: user.firstname,
-        lastname: user.lastname,
-        phoneNumber: user.phoneNumber,
-        businessName: user.businessName || "",
-        workType: user.workType || "",
-        email: user.email,
-      },
-      meta: {
-        isNewUser,
-        needsProfile,
-      },
-    });
+    return sendMobileLogin(req, res, user);
   } catch (error) {
     return verifyOtpFailure(res, error, "Verify Mobile OTP Error");
   }
 };
+
+const sendMobileLogin = (req, res, user) => {
+  const isNewUser = user.firstname === "New" && user.lastname === "User";
+  const needsProfile =
+    !user.businessName ||
+    !user.workType ||
+    !user.city ||
+    isNewUser;
+
+  const token = jwt.sign({ id: user._id, sv: user.sessionVersion ?? 0 }, process.env.JWT_SECRET, {
+    expiresIn: req.header?.("X-Web-Session") === "1" ? "5d" : "7d",
+  });
+
+  return res.status(200).json({
+    success: true,
+    code: "LOGIN_SUCCESS",
+    message: "Mobile login successful.",
+    token,
+    data: {
+      _id: user._id,
+      firstname: user.firstname,
+      lastname: user.lastname,
+      phoneNumber: user.phoneNumber,
+      businessName: user.businessName || "",
+      workType: user.workType || "",
+      email: user.email,
+    },
+    meta: {
+      isNewUser,
+      needsProfile,
+    },
+  });
+};
+
+const withVerifiedFirebasePhone = (handler) => async (req, res) => {
+  const projectId = process.env.FIREBASE_PHONE_PROJECT_ID?.trim();
+  if (!projectId) return smsUnavailable(res, "Firebase phone login is unavailable.");
+
+  const { idToken } = req.body ?? {};
+  if (typeof idToken !== "string" || !idToken || idToken.length > 8192) {
+    return invalidOtp(res);
+  }
+
+  let claims;
+  try {
+    const appName = "nextlead-phone-login";
+    const app = getApps().find((entry) => entry.name === appName) ??
+      initializeApp({ projectId }, appName);
+    claims = await getAuth(app).verifyIdToken(idToken);
+  } catch (error) {
+    if (error?.code === "auth/argument-error" || error?.code === "auth/id-token-expired") {
+      return invalidOtp(res);
+    }
+    return verifyOtpFailure(res, error, "Firebase phone token verification");
+  }
+
+  const phoneNumber = /^\+91(\d{10})$/.exec(claims.phone_number ?? "")?.[1];
+  if (!phoneNumber || claims.firebase?.sign_in_provider !== "phone" ||
+      !Number.isFinite(claims.auth_time) ||
+      Date.now() - claims.auth_time * 1000 > PHONE_OTP_TTL_MS) {
+    return invalidOtp(res);
+  }
+
+  try {
+    return await handler(req, res, phoneNumber);
+  } catch (error) {
+    return verifyOtpFailure(res, error, "Firebase phone verification");
+  }
+};
+
+const loginWithFirebasePhone = withVerifiedFirebasePhone(async (req, res, phoneNumber) => {
+  let user = await User.findOne({ phoneNumber });
+  if (!user) {
+    try {
+      user = await User.create({
+        firstname: "New",
+        lastname: "User",
+        email: buildMobilePlaceholderEmail(phoneNumber),
+        phoneNumber,
+        password: null,
+        providers: ["LOCAL"],
+      });
+    } catch (error) {
+      if (error?.code !== 11000) throw error;
+      user = await User.findOne({ phoneNumber });
+      if (!user) throw error;
+    }
+  }
+  if (user.isBlocked) return invalidOtp(res);
+  return sendMobileLogin(req, res, user);
+});
+
+const verifyFirebaseSessionPhone = withVerifiedFirebasePhone(async (req, res, phoneNumber) => {
+  return updateVerifiedPhone(res, req.user.id, phoneNumber);
+});
 
 const verifySessionMobileOtp = async (req, res) => {
   try {
@@ -871,42 +939,49 @@ const verifySessionMobileOtp = async (req, res) => {
     }
     if (!(await isApprovedCode(binding, otp))) return invalidOtp(res);
 
-    const phoneInUse = () => res.status(409).json({
-      success: false,
-      code: "PHONE_ALREADY_IN_USE",
-      message: "This phone number is already associated with another account.",
-    });
-
-    const existingPhoneUser = await User.findOne({
-      phoneNumber: normalizedPhone,
-      _id: { $ne: userId },
-    }).select("_id");
-    if (existingPhoneUser) return phoneInUse();
-
-    let consumed;
-    try {
-      consumed = await User.findOneAndUpdate(
-        { _id: userId, isBlocked: { $ne: true }, ...bindingFilter(binding) },
-        { $set: { phoneNumber: normalizedPhone }, $unset: { phoneVerification: 1, ...LEGACY_OTP_FIELDS } },
-        { returnDocument: "after", runValidators: true },
-      );
-    } catch (error) {
-      if (error?.code === 11000) return phoneInUse();
-      throw error;
-    }
-    if (!consumed) return invalidOtp(res);
-
-    return res.status(200).json({
-      success: true,
-      code: "PHONE_VERIFIED",
-      message: "Phone verified successfully.",
-      data: {
-        phoneNumber: consumed.phoneNumber,
-      },
-    });
+    return await updateVerifiedPhone(res, userId, normalizedPhone, binding);
   } catch (error) {
     return verifyOtpFailure(res, error, "Verify Session Mobile OTP Error");
   }
+};
+
+const updateVerifiedPhone = async (res, userId, normalizedPhone, binding) => {
+  const phoneInUse = () => res.status(409).json({
+    success: false,
+    code: "PHONE_ALREADY_IN_USE",
+    message: "This phone number is already associated with another account.",
+  });
+
+  const existingPhoneUser = await User.findOne({
+    phoneNumber: normalizedPhone,
+    _id: { $ne: userId },
+  }).select("_id");
+  if (existingPhoneUser) return phoneInUse();
+
+  let consumed;
+  try {
+    consumed = await User.findOneAndUpdate(
+      { _id: userId, isBlocked: { $ne: true }, ...(binding && bindingFilter(binding)) },
+      {
+        $set: { phoneNumber: normalizedPhone },
+        ...(binding && { $unset: { phoneVerification: 1, ...LEGACY_OTP_FIELDS } }),
+      },
+      { returnDocument: "after", runValidators: true },
+    );
+  } catch (error) {
+    if (error?.code === 11000) return phoneInUse();
+    throw error;
+  }
+  if (!consumed) return invalidOtp(res);
+
+  return res.status(200).json({
+    success: true,
+    code: "PHONE_VERIFIED",
+    message: "Phone verified successfully.",
+    data: {
+      phoneNumber: consumed.phoneNumber,
+    },
+  });
 };
 
 
@@ -1130,6 +1205,8 @@ export {
   requestMobileOtp,
   requestSessionMobileOtp,
   verifyMobileOtp,
+  loginWithFirebasePhone,
+  verifyFirebaseSessionPhone,
   verifySessionMobileOtp,
   completeMobileProfile,
   createMobileRegistrationOrder,

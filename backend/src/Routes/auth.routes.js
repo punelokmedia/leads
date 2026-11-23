@@ -19,6 +19,8 @@ import {
   requestMobileOtp,
   requestSessionMobileOtp,
   verifyMobileOtp,
+  loginWithFirebasePhone,
+  verifyFirebaseSessionPhone,
   verifySessionMobileOtp,
   completeMobileProfile,
   createMobileRegistrationOrder,
@@ -94,6 +96,8 @@ router.post("/verify-otp", verifyOtp);
 router.post("/reset-password", resetPassword);
 router.post("/mobile/request-otp", requestMobileOtp);
 router.post("/mobile/verify-otp", verifyMobileOtp);
+router.post("/mobile/firebase-phone-login", loginWithFirebasePhone);
+router.post("/mobile/firebase-phone-session", auth, verifyFirebaseSessionPhone);
 router.post("/mobile/request-otp-session", auth, requestSessionMobileOtp);
 router.post("/mobile/verify-otp-session", auth, verifySessionMobileOtp);
 router.post("/mobile/complete-profile", auth, parseProfile, completeMobileProfile);
