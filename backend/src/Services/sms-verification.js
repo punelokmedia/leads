@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 export const PHONE_OTP_PURPOSE = Object.freeze({ LOGIN: 'LOGIN', PHONE_CHANGE: 'PHONE_CHANGE' });
 // Twilio Verify's default code validity. Keep in sync with the Verify service setting.
 export const PHONE_OTP_TTL_MS = 10 * 60 * 1000;
-export const PHONE_OTP_RESEND_COOLDOWN_MS = 30 * 1000;
+export const PHONE_OTP_RESEND_COOLDOWN_MS = 150 * 1000;
 
 const TWILIO_TIMEOUT_MS = 10 * 1000;
 let twilioFetch = (...args) => globalThis.fetch(...args);

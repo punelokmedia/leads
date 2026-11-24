@@ -1,18 +1,13 @@
-import 'dart:async';
-
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 // auth/infra/auth_repository.dart
 
 import 'package:dio/dio.dart';
-import 'package:firebase_auth/firebase_auth.dart' as firebase;
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:user_app/core/errors/app_exception.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart'; // ✅ Import secure storage
 import 'package:user_app/core/network/api_endpoints.dart';
-import 'package:user_app/firebase_options.dart';
 
 import '../domain/auth_model.dart';
 import 'google_sign_in_error.dart';
@@ -20,158 +15,7 @@ import 'google_sign_in_error.dart';
 class AuthRepository {
   final Dio _dio;
   final FlutterSecureStorage _storage;
-  final bool useFirebasePhoneLogin;
-  Future<FirebaseApp>? _firebaseApp;
-  String? _verificationPhone;
-  String? _verificationId;
-  int? _resendToken;
-  firebase.PhoneAuthCredential? _automaticCredential;
-  Object? _phoneAttempt;
-  String? _firebaseIdToken;
-
-  // ✅ Require storage in the constructor
-  AuthRepository(
-    this._dio,
-    this._storage, {
-    this.useFirebasePhoneLogin = false,
-  });
-
-  bool hasAutomaticPhoneCredential(String phoneNumber) =>
-      _verificationPhone == phoneNumber && _automaticCredential != null;
-
-  Future<firebase.FirebaseAuth> _phoneAuth() async {
-    try {
-      _firebaseApp ??= Firebase.initializeApp(
-        options: DefaultFirebaseOptions.currentPlatform,
-      );
-      return firebase.FirebaseAuth.instanceFor(app: await _firebaseApp!);
-    } catch (_) {
-      _firebaseApp = null;
-      throw const AppException(
-        'Phone verification could not start. Please try again.',
-      );
-    }
-  }
-
-  Future<Map<String, dynamic>> _sendFirebaseOtp(String phoneNumber) async {
-    final auth = await _phoneAuth();
-    final resendToken = _verificationPhone == phoneNumber ? _resendToken : null;
-    _verificationPhone = phoneNumber;
-    _verificationId = null;
-    _resendToken = null;
-    _automaticCredential = null;
-    _firebaseIdToken = null;
-    final result = Completer<Map<String, dynamic>>();
-    const sent = <String, dynamic>{'data': <String, dynamic>{}};
-
-    // Use a callback-local attempt to ignore callbacks from an earlier resend.
-    final attempt = Object();
-    _phoneAttempt = attempt;
-    unawaited(
-      auth
-          .verifyPhoneNumber(
-            phoneNumber: '+91$phoneNumber',
-            forceResendingToken: resendToken,
-            verificationCompleted: (credential) {
-              if (_phoneAttempt != attempt) return;
-              _automaticCredential = credential;
-              if (!result.isCompleted) result.complete(sent);
-            },
-            verificationFailed: (error) {
-              if (!result.isCompleted) {
-                result.completeError(_firebasePhoneError(error));
-              }
-            },
-            codeSent: (verificationId, token) {
-              if (_phoneAttempt != attempt) return;
-              _verificationId = verificationId;
-              _resendToken = token;
-              if (!result.isCompleted) result.complete(sent);
-            },
-            codeAutoRetrievalTimeout: (verificationId) {
-              if (_phoneAttempt != attempt) return;
-              _verificationId = verificationId;
-              if (!result.isCompleted) result.complete(sent);
-            },
-          )
-          .onError<Object>((error, stack) {
-            if (!result.isCompleted) {
-              result.completeError(
-                error is firebase.FirebaseAuthException
-                    ? _firebasePhoneError(error)
-                    : error,
-                stack,
-              );
-            }
-          }),
-    );
-    return result.future.timeout(
-      const Duration(seconds: 70),
-      onTimeout: () {
-        if (_phoneAttempt == attempt) _phoneAttempt = null;
-        throw const AppException(
-          'Phone verification timed out. Please try again.',
-        );
-      },
-    );
-  }
-
-  AppException _firebasePhoneError(firebase.FirebaseAuthException error) =>
-      switch (error.code) {
-        'invalid-verification-code' => const AppException(
-          'Incorrect OTP. Please try again.',
-        ),
-        'session-expired' => const AppException(
-          'This OTP has expired. Please request another code.',
-        ),
-        'too-many-requests' || 'quota-exceeded' => const AppException(
-          'Too many verification requests. Please try again later.',
-        ),
-        _ => AppException(
-          'Phone verification failed (${error.code}). Please try again.',
-        ),
-      };
-
-  Future<String> _verifyFirebaseOtp(String phoneNumber, String otp) async {
-    final cachedToken = _firebaseIdToken;
-    if (_verificationPhone == phoneNumber && cachedToken != null) {
-      return cachedToken;
-    }
-    final verificationId = _verificationId;
-    final automatic = _automaticCredential;
-    if (_verificationPhone != phoneNumber ||
-        (automatic == null && verificationId == null)) {
-      throw const AppException('Please request a new verification code.');
-    }
-    final auth = await _phoneAuth();
-    try {
-      final credential =
-          automatic ??
-          firebase.PhoneAuthProvider.credential(
-            verificationId: verificationId!,
-            smsCode: otp,
-          );
-      final result = await auth.signInWithCredential(credential);
-      final user = result.user;
-      final idToken = await user?.getIdToken();
-      await auth.signOut();
-      if (user?.phoneNumber != '+91$phoneNumber' || idToken == null) {
-        throw const AppException('The verified phone number did not match.');
-      }
-      return _firebaseIdToken = idToken;
-    } on firebase.FirebaseAuthException catch (error) {
-      throw _firebasePhoneError(error);
-    }
-  }
-
-  void _finishFirebaseVerification() {
-    _phoneAttempt = null;
-    _verificationPhone = null;
-    _verificationId = null;
-    _resendToken = null;
-    _automaticCredential = null;
-    _firebaseIdToken = null;
-  }
+  AuthRepository(this._dio, this._storage);
 
   // ── PUT /auth/mobile/complete-profile ────────────────────────────────────
   Future<AuthUser> completeProfile({
@@ -210,7 +54,6 @@ class AuthRepository {
 
   // ── POST /auth/mobile/request-otp-session ─────────────────────────────────
   Future<Map<String, dynamic>> sendOtp({required String phoneNumber}) async {
-    if (useFirebasePhoneLogin) return _sendFirebaseOtp(phoneNumber);
     final res = await _dio.post(
       ApiEndpoints.requestOtp,
       data: {'phoneNumber': phoneNumber},
@@ -224,7 +67,6 @@ class AuthRepository {
     required String phoneNumber,
     required String token,
   }) async {
-    if (useFirebasePhoneLogin) return _sendFirebaseOtp(phoneNumber);
     final res = await _dio.post(
       ApiEndpoints.requestOtpSession,
       data: {'phoneNumber': phoneNumber},
@@ -240,23 +82,16 @@ class AuthRepository {
     required String phoneNumber,
     required String otp,
   }) async {
-    final res = useFirebasePhoneLogin
-        ? await _dio.post(
-            ApiEndpoints.firebasePhoneLogin,
-            data: {'idToken': await _verifyFirebaseOtp(phoneNumber, otp)},
-            options: Options(extra: {'skipSessionAuth': true}),
-          )
-        : await _dio.post(
-            ApiEndpoints.verifyOtp,
-            data: {'phoneNumber': phoneNumber, 'otp': otp},
-          );
+    final res = await _dio.post(
+      ApiEndpoints.verifyOtp,
+      data: {'phoneNumber': phoneNumber, 'otp': otp},
+    );
 
     final body = res.data as Map<String, dynamic>;
 
     // 1. Save Token
     final String token = body['token'] as String;
     await _storage.write(key: 'auth_token', value: token);
-    if (useFirebasePhoneLogin) _finishFirebaseVerification();
 
     // 2. Extract meta object
     final Map<String, dynamic>? meta = body['meta'] as Map<String, dynamic>?;
@@ -285,12 +120,8 @@ class AuthRepository {
     required String token, // The Google Bearer token
   }) async {
     final res = await _dio.post(
-      useFirebasePhoneLogin
-          ? ApiEndpoints.firebasePhoneSession
-          : ApiEndpoints.verifyOtpSession,
-      data: useFirebasePhoneLogin
-          ? {'idToken': await _verifyFirebaseOtp(phoneNumber, otp)}
-          : {'phoneNumber': phoneNumber, 'otp': otp},
+      ApiEndpoints.verifyOtpSession,
+      data: {'phoneNumber': phoneNumber, 'otp': otp},
       options: Options(headers: {'Authorization': 'Bearer $token'}),
     );
 
@@ -300,7 +131,6 @@ class AuthRepository {
     if (body['token'] != null) {
       await _storage.write(key: 'auth_token', value: body['token'] as String);
     }
-    if (useFirebasePhoneLogin) _finishFirebaseVerification();
 
     return body;
   }

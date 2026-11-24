@@ -162,7 +162,7 @@ class _NextLeadMembershipState extends ConsumerState<NextLeadMembership> {
         setState(() => _upgrading = false);
         SnackbarHelper.showSuccess(
           context,
-          'Pro Membership activated successfully! Full app access unlocked.',
+          'Lifetime membership activated. Full app access unlocked.',
         );
         await _showWhatsAppInvitation();
         if (widget.store.isLive) await widget.store.refresh();
@@ -252,7 +252,7 @@ class _NextLeadMembershipState extends ConsumerState<NextLeadMembership> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'NextLead Pro Membership',
+                          'NextLead Lifetime Membership',
                           style: TextStyle(
                             color: homeNavy,
                             fontSize: 18,
@@ -261,7 +261,7 @@ class _NextLeadMembershipState extends ConsumerState<NextLeadMembership> {
                         ),
                         SizedBox(height: 2),
                         Text(
-                          '₹499/month • Full App Access',
+                          '₹499 one-time • Full app access',
                           style: TextStyle(
                             color: homeBlue,
                             fontSize: 16,
@@ -351,7 +351,7 @@ class _NextLeadMembershipState extends ConsumerState<NextLeadMembership> {
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
                   child: const Text(
-                    'Pay ₹499 & Activate Pro',
+                    'Pay ₹499 & Activate',
                     style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
                   ),
                 )
@@ -408,7 +408,7 @@ class _NextLeadMembershipState extends ConsumerState<NextLeadMembership> {
         'amount': data['amountPaise'],
         'currency': 'INR',
         'name': 'NextLeads',
-        'description': 'Pro Membership App Access Fee',
+        'description': 'Lifetime Membership App Access Fee',
       });
     } catch (error) {
       if (mounted) {
@@ -438,7 +438,7 @@ class _NextLeadMembershipState extends ConsumerState<NextLeadMembership> {
           ],
         ),
         content: const Text(
-          '₹499/month is strictly the platform membership fee for app access, advanced search filters, priority customer support, and verified project access.\n\nLeads are purchased individually per project requirement.',
+          'A one-time payment of ₹499 gives you lifetime app access, advanced search filters, and priority customer support.\n\nLeads are purchased separately.',
           style: TextStyle(
             color: Color(0xFF4A5568),
             fontSize: 16,
@@ -725,7 +725,7 @@ class _NextLeadMembershipState extends ConsumerState<NextLeadMembership> {
                             ),
                           ),
                           const Text(
-                            ' /month',
+                            ' one-time',
                             style: TextStyle(
                               fontFamily: 'ProfileMontserrat',
                               color: Color(0xE6FFFFFF),
@@ -752,7 +752,7 @@ class _NextLeadMembershipState extends ConsumerState<NextLeadMembership> {
                   ),
                   const SizedBox(height: 18),
                   const Text(
-                    'Pro Membership',
+                    'Lifetime Membership',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 26,
@@ -844,8 +844,8 @@ class _NextLeadMembershipState extends ConsumerState<NextLeadMembership> {
                                   )
                                 : Text(
                                     isPro
-                                        ? 'Pro Membership Active'
-                                        : 'Upgrade to Pro  \u2192',
+                                        ? 'Lifetime Membership Active'
+                                        : 'Activate Lifetime Membership',
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(
                                       fontSize: 16,

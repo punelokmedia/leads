@@ -37,19 +37,17 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
   );
   final List<FocusNode> _focusNodes = List.generate(6, (_) => FocusNode());
   Timer? _timer;
-  int _start = 25;
+  static const _resendCooldownSeconds = 150;
+  int _start = _resendCooldownSeconds;
 
   @override
   void initState() {
     super.initState();
     _startTimer();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _hasAutomaticCredential) _onVerify();
-    });
   }
 
   void _startTimer() {
-    setState(() => _start = 25);
+    setState(() => _start = _resendCooldownSeconds);
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (_start == 0) {
@@ -74,9 +72,11 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
 
   String get _otp => _controllers.map((c) => c.text).join();
 
-  bool get _hasAutomaticCredential => ref
-      .read(authRepositoryProvider)
-      .hasAutomaticPhoneCredential(widget.phoneNumber);
+  String get _resendTime {
+    final minutes = (_start ~/ 60).toString().padLeft(2, '0');
+    final seconds = (_start % 60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
+  }
 
   void _onOtpChanged(String value, int index) {
     if (value.length == 1 && index < 5) {
@@ -86,7 +86,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
 
   void _onVerify() {
     if (ref.read(authIsLoadingProvider)) return;
-    if (!_hasAutomaticCredential && !RegExp(r'^\d{6}$').hasMatch(_otp)) {
+    if (!RegExp(r'^\d{6}$').hasMatch(_otp)) {
       SnackbarHelper.showWarning(context, 'Enter complete 6-digit OTP');
       return;
     }
@@ -130,7 +130,6 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
       }
       _startTimer();
       _focusNodes.first.requestFocus();
-      if (_hasAutomaticCredential) _onVerify();
     }
 
     final controller = ref.read(authControllerProvider.notifier);
@@ -388,7 +387,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                               : null,
                           child: Text(
                             _start > 0
-                                ? 'Resend OTP in 00:${_start.toString().padLeft(2, '0')}'
+                                ? 'Resend OTP in $_resendTime'
                                 : 'Resend OTP',
                             style: AppTextStyles.inter(
                               fontSize: 15 * scale,

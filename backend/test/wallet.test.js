@@ -50,30 +50,35 @@ test('Add money API verifies payment then exposes updated balance and complete p
   });
   const app = express();
   app.use(express.json());
-  app.use('/wallet', router);
+  const walletPath = '/api/v1/wallet';
+  app.use(walletPath, router);
   const server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
-  const call = async (path, account = buyer, body) => {
-    const response = await fetch(`http://127.0.0.1:${server.address().port}/wallet${path}`, {
+  const call = async (path, account = buyer, body, token = account && jwt.sign({ id: account.id }, process.env.JWT_SECRET)) => {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}${walletPath}${path}`, {
       method: body ? 'POST' : 'GET',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt.sign({ id: account.id }, process.env.JWT_SECRET)}` },
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     return { status: response.status, ...(await response.json()) };
   };
   try {
+    assert.equal((await call('', null)).status, 401, 'WAL062');
+    assert.equal((await call('', null, undefined, 'invalid-token')).status, 401);
     const topup = await call('/topup', buyer, { amountPaise: 50000 });
     assert.equal(topup.data.razorpayOrderId, 'order_history');
     const maximum = await call('/topup', buyer, { amountPaise: 10000000 });
     assert.equal(maximum.status, 200);
     assert.equal(maximum.data.amountPaise, 10000000);
-    for (const amountPaise of [99, 10000001, 123.5, '10000000']) {
+    for (const amountPaise of [-50000, 0, 'invalid', 99, 10000001, 123.5, '10000000']) {
       assert.equal((await call('/topup', buyer, { amountPaise })).status, 400);
+      assert.equal((await call('')).data.balancePaise, 0);
     }
     assert.equal((await call('')).data.balancePaise, 0);
     const body = { razorpayOrderId: 'order_history', razorpayPaymentId: 'pay_history', razorpaySignature: crypto.createHmac('sha256', process.env.RAZORPAY_KEY_SECRET).update('order_history|pay_history').digest('hex') };
     assert.equal((await call('/verify', outsider, body)).status, 404);
     assert.equal((await call('/verify', buyer, { ...body, razorpaySignature: '0'.repeat(64) })).status, 400);
+    assert.equal((await call('')).data.balancePaise, 0, 'WAL065');
     assert.equal((await call('/verify', buyer, body)).status, 200);
     assert.equal((await call('/verify', buyer, body)).status, 200);
     const wallet = (await call('')).data;
@@ -86,7 +91,7 @@ test('Add money API verifies payment then exposes updated balance and complete p
     assert.equal(receipt.data.topup.paymentId, 'pay_history');
     assert.equal(receipt.data.balancePaise, 50000);
     assert.ok(receipt.data.topup.paidAt);
-    assert.equal((await call('/topups/' + paidTopup.id, outsider)).status, 404);
+    assert.equal((await call('/topups/' + paidTopup.id, outsider)).status, 404, 'WAL063');
     assert.equal((await call('/topups/invalid')).status, 404);
     assert.equal(wallet.entries.length, 1);
     assert.equal(wallet.entries[0].kind, 'TOPUP');
@@ -103,6 +108,24 @@ test('Add money API verifies payment then exposes updated balance and complete p
     assert.equal(new Set([...first.entries, ...second.entries].map(entry => entry._id)).size, 56);
     assert.equal((await call('/history?cursor=invalid')).status, 400);
     assert.equal((await call('/history?cursor=' + first.nextCursor, outsider)).data.entries.length, 0);
+    const history = await call('/history');
+    assert.equal(history.status, 200);
+    assert.ok(Array.isArray(history.data.entries));
+    const concurrentBuyer = await user('concurrentwalletbuyer');
+    await User.updateOne({ _id: concurrentBuyer.id }, { $set: { registrationFeePaid: true, walletBalancePaise: 10000 } });
+    const leads = await Lead.create(['First', 'Second'].map(title => ({
+      title, description: 'Work', category: new mongoose.Types.ObjectId(), createdBy: new mongoose.Types.ObjectId(),
+      city: 'Delhi', state: 'Delhi', price: 100, expiresAt: new Date(Date.now() + 86400000),
+    })));
+    await Cart.create({ user: concurrentBuyer.id, leads: leads.map(lead => ({ lead: lead.id, quantity: 1 })) });
+    const invalidPurchase = await call('/purchase', concurrentBuyer, { leadIds: ['invalid_lead'] });
+    assert.equal(invalidPurchase.status, 400);
+    assert.equal(invalidPurchase.code, 'INVALID_SELECTION');
+    assert.equal((await call('', concurrentBuyer)).data.balancePaise, 10000);
+    const purchases = await Promise.all(leads.map(lead => call('/purchase', concurrentBuyer, { leadIds: [lead.id] })));
+    assert.deepEqual(purchases.map(result => result.status).sort(), [200, 409], 'WAL035');
+    assert.equal((await call('', concurrentBuyer)).data.balancePaise, 0);
+    assert.equal(await WalletEntry.countDocuments({ user: concurrentBuyer.id, kind: 'LEAD' }), 1);
     const previousEnvironment = process.env.NODE_ENV;
     const previousKey = process.env.WALLET_LEDGER_HMAC_KEY;
     try {

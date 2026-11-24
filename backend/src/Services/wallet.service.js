@@ -23,6 +23,8 @@ export async function creditCapturedTopup(payment, userId) {
     }
     topup.status = 'PAID';
     topup.paymentId = payment.id;
+    topup.reconciliationRetryAt = undefined;
+    topup.reconciliationErrorCode = undefined;
     await topup.save({ session });
     const user = await User.updateOne({ _id: topup.user, role: 'USER' }, { $inc: { walletBalancePaise: topup.amountPaise } }, { session });
     if (!user.matchedCount) throw new CheckoutError('USER_NOT_FOUND', 'Account unavailable.', 409);

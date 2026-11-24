@@ -45,18 +45,12 @@ final isLoggedInProvider = StateNotifierProvider<AuthStateNotifier, bool>((
 });
 
 // 2. API & Controller Logic
-final firebasePhoneLoginProvider = Provider<bool>((ref) => false);
-
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   final dio = ref.watch(dioProvider);
   final storage = ref.watch(
     storageProvider,
   ); // ✅ Ensure you fetch the storage provider
-  return AuthRepository(
-    dio,
-    storage,
-    useFirebasePhoneLogin: ref.watch(firebasePhoneLoginProvider),
-  );
+  return AuthRepository(dio, storage);
 });
 
 final authControllerProvider = StateNotifierProvider<AuthController, AuthState>(

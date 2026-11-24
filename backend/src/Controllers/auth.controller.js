@@ -2,8 +2,6 @@ import { OAuthHandoff } from '../Models/oauth-handoff.model.js';
 import { MEMBERSHIP_PRICE_INR } from '../Config/membership.js';
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
-import { getApps, initializeApp } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
 import {
   PHONE_OTP_PURPOSE,
   PHONE_OTP_TTL_MS,
@@ -846,68 +844,6 @@ const sendMobileLogin = (req, res, user) => {
   });
 };
 
-const withVerifiedFirebasePhone = (handler) => async (req, res) => {
-  const projectId = process.env.FIREBASE_PHONE_PROJECT_ID?.trim();
-  if (!projectId) return smsUnavailable(res, "Firebase phone login is unavailable.");
-
-  const { idToken } = req.body ?? {};
-  if (typeof idToken !== "string" || !idToken || idToken.length > 8192) {
-    return invalidOtp(res);
-  }
-
-  let claims;
-  try {
-    const appName = "nextlead-phone-login";
-    const app = getApps().find((entry) => entry.name === appName) ??
-      initializeApp({ projectId }, appName);
-    claims = await getAuth(app).verifyIdToken(idToken);
-  } catch (error) {
-    if (error?.code === "auth/argument-error" || error?.code === "auth/id-token-expired") {
-      return invalidOtp(res);
-    }
-    return verifyOtpFailure(res, error, "Firebase phone token verification");
-  }
-
-  const phoneNumber = /^\+91(\d{10})$/.exec(claims.phone_number ?? "")?.[1];
-  if (!phoneNumber || claims.firebase?.sign_in_provider !== "phone" ||
-      !Number.isFinite(claims.auth_time) ||
-      Date.now() - claims.auth_time * 1000 > PHONE_OTP_TTL_MS) {
-    return invalidOtp(res);
-  }
-
-  try {
-    return await handler(req, res, phoneNumber);
-  } catch (error) {
-    return verifyOtpFailure(res, error, "Firebase phone verification");
-  }
-};
-
-const loginWithFirebasePhone = withVerifiedFirebasePhone(async (req, res, phoneNumber) => {
-  let user = await User.findOne({ phoneNumber });
-  if (!user) {
-    try {
-      user = await User.create({
-        firstname: "New",
-        lastname: "User",
-        email: buildMobilePlaceholderEmail(phoneNumber),
-        phoneNumber,
-        password: null,
-        providers: ["LOCAL"],
-      });
-    } catch (error) {
-      if (error?.code !== 11000) throw error;
-      user = await User.findOne({ phoneNumber });
-      if (!user) throw error;
-    }
-  }
-  if (user.isBlocked) return invalidOtp(res);
-  return sendMobileLogin(req, res, user);
-});
-
-const verifyFirebaseSessionPhone = withVerifiedFirebasePhone(async (req, res, phoneNumber) => {
-  return updateVerifiedPhone(res, req.user.id, phoneNumber);
-});
-
 const verifySessionMobileOtp = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -1205,8 +1141,6 @@ export {
   requestMobileOtp,
   requestSessionMobileOtp,
   verifyMobileOtp,
-  loginWithFirebasePhone,
-  verifyFirebaseSessionPhone,
   verifySessionMobileOtp,
   completeMobileProfile,
   createMobileRegistrationOrder,

@@ -26,5 +26,7 @@ export const WalletTopup = mongoose.model('WalletTopup', new Schema({
   paymentId: { type: String, unique: true, sparse: true },
   reversedPaise: { type: Number, default: 0 },
   disputed: { type: Boolean, default: false },
+  reconciliationRetryAt: Date,
+  reconciliationErrorCode: String,
   status: { type: String, enum: ['CREATED', 'PAID'], default: 'CREATED' },
 }, { timestamps: true }));

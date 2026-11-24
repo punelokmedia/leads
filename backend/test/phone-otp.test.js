@@ -84,8 +84,12 @@ test('login OTP: OTP_SENT only after Twilio accepts, without exposing the code',
   assert.equal(JSON.parse(JSON.stringify(user)).phoneVerification, undefined);
 
   // A resend inside the cooldown reuses the pending Twilio verification instead of sending again.
+  await User.updateOne({ _id: user._id }, { $set: { 'phoneVerification.sentAt': new Date(Date.now() - 145000) } });
   assert.equal((await invoke(requestMobileOtp, { phoneNumber: '9876543211' })).body.code, 'OTP_SENT');
   assert.equal(calls.length, 1);
+  await User.updateOne({ _id: user._id }, { $set: { 'phoneVerification.sentAt': new Date(Date.now() - 151000) } });
+  assert.equal((await invoke(requestMobileOtp, { phoneNumber: '9876543211' })).body.code, 'OTP_SENT');
+  assert.equal(calls.length, 2);
 });
 
 test('login OTP: Twilio rejection returns an error and stores nothing', async (t) => {

@@ -1,9 +1,7 @@
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:user_app/app/user_app.dart';
-import 'package:user_app/features/auth/shared/auth_providers.dart';
 import 'package:user_app/features/preview/preview_app.dart';
 
 // Change here to use local machine server
@@ -38,19 +36,5 @@ void main() async {
     );
     return;
   }
-  runApp(
-    ProviderScope(
-      overrides: [
-        firebasePhoneLoginProvider.overrideWithValue(
-          !kIsWeb &&
-              defaultTargetPlatform == TargetPlatform.android &&
-              const bool.fromEnvironment(
-                'FIREBASE_PHONE_LOGIN',
-                defaultValue: true,
-              ),
-        ),
-      ],
-      child: const UserApp(),
-    ),
-  );
+  runApp(const ProviderScope(child: UserApp()));
 }

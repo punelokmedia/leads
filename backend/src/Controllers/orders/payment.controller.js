@@ -9,9 +9,17 @@ import { razorpay } from '../../Config/razorpay.config.js';
 import { reserveCheckout, cancelCheckout, settleCapturedPayment, processRefunds } from '../../Services/checkout.service.js';
 import { CheckoutError } from '../../Services/lead-inventory.js';
 
+function paymentErrorDetails(error) {
+  return {
+    status: error?.statusCode ?? error?.status,
+    code: error?.error?.code ?? error?.code,
+    description: error?.error?.description ?? error?.message ?? 'No error description returned',
+  };
+}
+
 function respondError(res, error) {
   if (error instanceof CheckoutError) return res.status(error.status).json({ success: false, code: error.code, message: error.message });
-  console.error('Checkout error:', error.message);
+  console.error('Checkout error:', paymentErrorDetails(error));
   return res.status(503).json({ success: false, message: 'Checkout could not be completed. Please retry; check your purchases before paying again.' });
 }
 
@@ -126,20 +134,43 @@ export function startPaymentMaintenance() {
           const payments = await razorpay.orders.fetchPayments(order.razorpayOrderId);
           for (const payment of payments.items ?? []) if (payment.status === 'captured') await settleCapturedPayment(payment);
           if (order.reservationExpiresAt <= new Date()) await cancelCheckout(order._id, order.user, 'EXPIRED');
-        } catch (error) { console.error('Payment reconciliation failed:', error.message); }
+        } catch (error) { console.error('Payment reconciliation failed:', paymentErrorDetails(error)); }
         await Order.updateOne({ _id: order._id }, { $set: { lastReconciledAt: new Date() } });
       }
-      const topups = await WalletTopup.find({ status: 'CREATED', gatewayOrderId: { $type: 'string' } }).sort({ updatedAt: 1 }).limit(20);
+      const topups = await WalletTopup.find({
+        status: 'CREATED',
+        gatewayOrderId: { $type: 'string' },
+        $or: [{ reconciliationRetryAt: null }, { reconciliationRetryAt: { $lte: new Date() } }],
+      }).sort({ updatedAt: 1 }).limit(20);
       for (const topup of topups) {
+        let operation = 'list Razorpay order payments';
         try {
           const payments = await razorpay.orders.fetchPayments(topup.gatewayOrderId);
-          for (const payment of payments.items ?? []) if (payment.status === 'captured') await creditCapturedTopup(await razorpay.payments.fetch(payment.id));
-        } catch (error) { console.error('Top-up reconciliation failed:', error.message); }
+          for (const payment of payments.items ?? []) {
+            if (payment.status !== 'captured') continue;
+            operation = 'fetch captured Razorpay payment';
+            const capturedPayment = await razorpay.payments.fetch(payment.id);
+            operation = 'credit wallet';
+            await creditCapturedTopup(capturedPayment);
+          }
+        } catch (error) {
+          if (operation === 'credit wallet' && error instanceof CheckoutError && error.code === 'USER_NOT_FOUND') {
+            await WalletTopup.updateOne({ _id: topup._id, status: 'CREATED' }, { $set: {
+              reconciliationErrorCode: error.code,
+              reconciliationRetryAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+            } });
+          }
+          console.error('Top-up reconciliation failed:', {
+            topupId: String(topup._id),
+            operation,
+            ...paymentErrorDetails(error),
+          });
+        }
         await WalletTopup.updateOne({ _id: topup._id }, { $set: { updatedAt: new Date() } });
       }
       await processRefunds(razorpay);
       await exportSecurityAudit();
-    } catch (error) { console.error('Payment maintenance failed:', error.message); }
+    } catch (error) { console.error('Payment maintenance failed:', paymentErrorDetails(error)); }
     finally { running = false; }
   };
   const timer = setInterval(tick, 30000);
