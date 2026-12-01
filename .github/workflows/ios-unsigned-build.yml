@@ -1,0 +1,85 @@
+# Builds the Flutter user app for iOS WITHOUT a signing certificate.
+#
+# Output (downloadable from the run's "Artifacts" section):
+#   - Runner-unsigned.ipa      : unsigned IPA (must be signed before it installs on a device)
+#   - Runner.xcarchive.zip     : Xcode archive, can be signed/exported later from Xcode Organizer
+#
+# Required repository secret:
+#   USER_APP_ENV_LOCAL : full contents of frontend/mobile/user_app/.env.local
+#                        (BASE_URL, MOBILE_USER_GOOGLE_CLIENT_ID, ...). The file is
+#                        gitignored but bundled as an asset, so the build needs it.
+
+name: iOS unsigned build
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ios-unsigned-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: frontend/mobile/user_app
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.0
+          cache: true
+
+      - name: Write .env.local from secret
+        env:
+          ENV_LOCAL: ${{ secrets.USER_APP_ENV_LOCAL }}
+        run: |
+          if [ -z "$ENV_LOCAL" ]; then
+            echo "::error::Secret USER_APP_ENV_LOCAL is not set. Add the contents of .env.local as a repository secret."
+            exit 1
+          fi
+          printf '%s\n' "$ENV_LOCAL" > .env.local
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Install CocoaPods
+        working-directory: frontend/mobile/user_app/ios
+        run: pod install --repo-update
+
+      - name: Build iOS archive (no code signing)
+        run: flutter build ipa --release --no-codesign
+
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH="build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "::error::Runner.app not found at $APP_PATH"
+            exit 1
+          fi
+          rm -rf build/unsigned && mkdir -p build/unsigned/Payload
+          cp -R "$APP_PATH" build/unsigned/Payload/
+          (cd build/unsigned && zip -qry Runner-unsigned.ipa Payload)
+          (cd build/ios/archive && zip -qry ../../unsigned/Runner.xcarchive.zip Runner.xcarchive)
+          ls -lh build/unsigned
+
+      - name: Remove .env.local
+        if: always()
+        run: rm -f .env.local
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-unsigned-${{ github.run_number }}
+          path: |
+            frontend/mobile/user_app/build/unsigned/Runner-unsigned.ipa
+            frontend/mobile/user_app/build/unsigned/Runner.xcarchive.zip
+          retention-days: 14
+          if-no-files-found: error
