@@ -118,5 +118,5 @@ export async function checkTwilioVerification({ purpose, phoneNumber, code, veri
 /** Generate a dev-only local code. Never used in production. */
 export function createLocalCode() {
   if (isProduction()) throw new SmsProviderError('Local OTP codes are disabled in production.', { status: 503 });
-  return crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
+  return crypto.randomInt(0, 10_000).toString().padStart(4, '0');
 }

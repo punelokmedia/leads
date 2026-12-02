@@ -15,7 +15,7 @@ class OtpHeader extends StatelessWidget {
     return Column(
       children: [
         Text(
-          'We have sent a 6 digit OTP ON',
+          'We have sent a 4-digit OTP ON',
           style: AppTextStyles.poppins(
             color: Theme.of(context).colorScheme.onSurfaceVariant,
             fontSize: 16.sp,
@@ -59,7 +59,7 @@ class OtpInputRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: List.generate(6, (index) {
+      children: List.generate(controllers.length, (index) {
         return Container(
           width: 48.w,
           height: 52.h,

@@ -18,8 +18,7 @@
     animation: next-header-enter 220ms ease-out both;
   }
 
-  .home-header-links a, .marketplace-actions a, .marketplace-actions button,
-  .navbar-home-icon {
+  .home-header-links a, .marketplace-actions a, .marketplace-actions button {
     transition: color 200ms ease, background-color 200ms ease,
       box-shadow 200ms ease, opacity 200ms ease;
   }

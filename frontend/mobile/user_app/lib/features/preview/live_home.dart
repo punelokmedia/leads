@@ -45,7 +45,7 @@ class LiveHome extends ConsumerWidget {
       ),
     );
     store.account = (_) =>
-        context.push(store.signedIn ? '/account' : AppRouter.login);
+        context.push(ref.read(isLoggedInProvider) ? '/account' : AppRouter.login);
     store.checkout = (detailContext, lead) async {
       if (store.openingCheckout || store.leadActionBusy) return;
       if (!store.signedIn) {

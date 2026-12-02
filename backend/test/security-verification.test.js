@@ -27,7 +27,7 @@ delete process.env.VERCEL;
 Object.assign(process.env, { TWILIO_VERIFY_SERVICE_SID: 'VAverification', TWILIO_API_KEY_SID: 'SKverification', TWILIO_API_KEY_SECRET: 'verification-only' });
 delete process.env.SMS_PROVIDER; delete process.env.TWILIO_VERIFY_PHONE_CHANGE_SERVICE_SID;
 setTwilioFetch(async () => { throw new Error('Unexpected Twilio call blocked by verification suite'); });
-const twilioApproves = (phone, sid) => setTwilioFetch(async (_url, { body }) => ({ status: 200, ok: true, json: async () => ({ sid, to: '+91' + phone, status: new URLSearchParams(body).get('Code') === '123456' ? 'approved' : 'pending', valid: new URLSearchParams(body).get('Code') === '123456' }) }));
+const twilioApproves = (phone, sid) => setTwilioFetch(async (_url, { body }) => ({ status: 200, ok: true, json: async () => ({ sid, to: '+91' + phone, status: new URLSearchParams(body).get('Code') === '1234' ? 'approved' : 'pending', valid: new URLSearchParams(body).get('Code') === '1234' }) }));
 const otpBinding = (user, purpose, phoneNumber, sid, expiresInMs = 60000) => ({ purpose, phoneNumber, userId: user._id, provider: 'twilio', verificationSid: sid, sentAt: new Date(), expiresAt: new Date(Date.now() + expiresInMs) });
 let mongo, server, base, gateway;
 let number = 0;
@@ -103,12 +103,12 @@ test('VER-03 mobile OTP expires, is consumed after success and attempts are limi
   const restore = twilioApproves('9876543201', 'VEver03');
   try {
     await User.updateOne({ _id: a.id }, { $set: { phoneNumber: '9876543201', phoneVerification: otpBinding(a, 'LOGIN', '9876543201', 'VEver03', -1000) } });
-    assert.equal((await call('/auth/mobile/verify-otp', null, { phoneNumber: '9876543201', otp: '123456' })).status, 400);
+    assert.equal((await call('/auth/mobile/verify-otp', null, { phoneNumber: '9876543201', otp: '1234' })).status, 400);
     await User.updateOne({ _id: a.id }, { $set: { 'phoneVerification.expiresAt': new Date(Date.now() + 60000) } });
-    assert.equal((await call('/auth/mobile/verify-otp', null, { phoneNumber: '9876543201', otp: '123456' })).status, 200);
-    assert.equal((await call('/auth/mobile/verify-otp', null, { phoneNumber: '9876543201', otp: '123456' })).status, 400);
-    for (let i = 0; i < 2; i++) assert.equal((await call('/auth/mobile/verify-otp', null, { phoneNumber: '9876543201', otp: '999999' })).status, 400);
-    assert.equal((await call('/auth/mobile/verify-otp', null, { phoneNumber: '9876543201', otp: '999999' })).status, 429);
+    assert.equal((await call('/auth/mobile/verify-otp', null, { phoneNumber: '9876543201', otp: '1234' })).status, 200);
+    assert.equal((await call('/auth/mobile/verify-otp', null, { phoneNumber: '9876543201', otp: '1234' })).status, 400);
+    for (let i = 0; i < 2; i++) assert.equal((await call('/auth/mobile/verify-otp', null, { phoneNumber: '9876543201', otp: '9999' })).status, 400);
+    assert.equal((await call('/auth/mobile/verify-otp', null, { phoneNumber: '9876543201', otp: '9999' })).status, 429);
   } finally { restore(); }
 });
 
@@ -265,7 +265,7 @@ test('VER-15 concurrent use of one mobile OTP issues at most one session (securi
     if (filter.phoneNumber === '9876543202') { if (++reads === 2) release(); await barrier; }
     return document;
   });
-  const results = await Promise.all(Array.from({ length: 2 }, () => call('/auth/mobile/verify-otp', null, { phoneNumber: '9876543202', otp: '123456' })));
+  const results = await Promise.all(Array.from({ length: 2 }, () => call('/auth/mobile/verify-otp', null, { phoneNumber: '9876543202', otp: '1234' })));
   assert.equal(results.filter(result => result.status === 200).length, 1, 'Concurrent OTP submissions both issued sessions');
 });
 
@@ -381,7 +381,7 @@ test('FIX-15 authenticated phone verification also consumes an OTP once', async 
   const a = await vendor('sessionOtp');
   await User.updateOne({ _id: a.id }, { $set: { phoneVerification: otpBinding(a, 'PHONE_CHANGE', '9876543297', 'VEfix15') } });
   t.after(twilioApproves('9876543297', 'VEfix15'));
-  const responses = await Promise.all(Array.from({ length: 2 }, () => call('/auth/mobile/verify-otp-session', a, { phoneNumber: '9876543297', otp: '123456' })));
+  const responses = await Promise.all(Array.from({ length: 2 }, () => call('/auth/mobile/verify-otp-session', a, { phoneNumber: '9876543297', otp: '1234' })));
   assert.equal(responses.filter(result => result.status === 200).length, 1);
   assert.equal((await User.findById(a.id)).phoneNumber, '9876543297');
 });

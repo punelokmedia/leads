@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router-dom'
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { PageSkeleton } from '@/components/loading/Skeleton'
 import { loadWithTimeout } from '@/components/loading/loadWithTimeout'
 import { RouteLoadFailure } from '@/components/loading/RouteError'
@@ -18,25 +18,47 @@ export function HomePage() {
 const HERO_IMAGE = '/optimized/home/hero.webp'
 const HERO_FALLBACK = '/NextLead Vendor App Promotion.png'
 let loadedHeroSource: string | undefined
+// Banner slides keep their image's shape, so each scales down whole on any screen.
+const BANNERS = [
+  { src: '/lifetime-membership-banner.png', width: 1672, height: 941, to: '/signup', label: 'Get lifetime membership for ₹499', alt: 'Get lifetime membership at ₹499. Find genuine service leads from your location and grow your business.' },
+  { src: '/business-leads-banner.png', width: 1635, height: 962, to: '/?browse=1', label: 'Get quality business leads', alt: 'Get quality business leads. Grow your service business with NextLead.' },
+]
 
 function HomeLandingPage() {
   const hero = useRef<HTMLImageElement>(null)
   const [heroSource, setHeroSource] = useState(loadedHeroSource || HERO_IMAGE)
   const [heroState, setHeroState] = useState<'loading' | 'ready' | 'error'>(loadedHeroSource ? 'ready' : 'loading')
   const [attempt, setAttempt] = useState(0)
+  // Slide 0 is the Premium Vendors intro; slides 1..n are the banners, which keep rotating after it.
   const [activeSlide, setActiveSlide] = useState(0)
-  const carousel = useRef<HTMLElement>(null)
+  const touchStart = useRef<number | null>(null)
+  const slides = useRef<(HTMLDivElement | null)[]>([])
+  const [windowHeight, setWindowHeight] = useState<number>()
+  const go = (step: number) => setActiveSlide(slide => {
+    if (slide === 0) return step > 0 ? 1 : BANNERS.length
+    return 1 + (slide - 1 + step + BANNERS.length) % BANNERS.length
+  })
 
+  // Auto-advance every 4s; any manual change restarts the timer.
   useEffect(() => {
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
     if (heroState === 'loading') return
     const timer = window.setInterval(() => {
-      if (!motion.matches && !document.hidden && !carousel.current?.matches(':hover') && !carousel.current?.contains(document.activeElement)) {
-        setActiveSlide(slide => (slide + 1) % 2)
-      }
+      if (!motion.matches && !document.hidden) go(1)
     }, 4000)
     return () => window.clearInterval(timer)
   }, [heroState, activeSlide])
+
+  // The carousel box takes the height of the slide on screen, so every slide fits without cropping.
+  useLayoutEffect(() => {
+    const slide = slides.current[activeSlide]
+    if (!slide) return
+    const update = () => setWindowHeight(slide.offsetHeight || undefined)
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(slide)
+    return () => observer.disconnect()
+  }, [activeSlide])
 
   useEffect(() => {
     if (heroState !== 'loading') return
@@ -73,15 +95,17 @@ function HomeLandingPage() {
   return <>
     {heroState === 'loading' && <PageSkeleton home />}
     <div className="next-home content-reveal" hidden={heroState === 'loading'}>
-    <section ref={carousel} className="hero-carousel" aria-label="NextLead highlights" aria-roledescription="carousel">
-    <div className="hero-carousel-window" data-slide={activeSlide}>
+    <section className={`hero-carousel${activeSlide === 0 ? ' is-intro' : ''}`} aria-label="NextLead offers" aria-roledescription="carousel"
+      onTouchStart={event => { touchStart.current = event.touches[0].clientX }}
+      onTouchEnd={event => {
+        if (touchStart.current === null) return
+        const distance = touchStart.current - event.changedTouches[0].clientX
+        if (Math.abs(distance) > 40) go(distance > 0 ? 1 : -1)
+        touchStart.current = null
+      }}>
+    <div className="hero-carousel-window" style={{ height: windowHeight }}>
     <div className="hero-carousel-track" style={{ transform: `translateX(-${activeSlide * 100}%)` }}>
-      <div className="hero-membership-slide" role="group" aria-roledescription="slide" aria-label="1 of 2: Lifetime membership" inert={activeSlide !== 0}>
-        <Link to="/signup" aria-label="Get lifetime membership for ₹499">
-          <img src="/lifetime-membership-banner.png" width={1672} height={941} alt="Get lifetime membership at ₹499. Find genuine service leads from your location and grow your business." fetchPriority="high" />
-        </Link>
-      </div>
-    <div className="home-hero" role="group" aria-roledescription="slide" aria-label="2 of 2: Premium vendors network" inert={activeSlide !== 1}>
+    <div ref={element => { slides.current[0] = element }} className="home-hero" role="group" aria-roledescription="slide" aria-label="Premium vendors network" inert={activeSlide !== 0}>
       <div className="home-ribbon" aria-hidden="true" />
       <div className="home-container hero-inner">
         <div className="hero-copy"><h1>Premium Vendors Network<br /><span>Get Real Leads.</span></h1><p>No spam, no cold outreach. Just qualified leads.</p>
@@ -96,7 +120,17 @@ function HomeLandingPage() {
         </div>
       </div>
     </div>
+      {BANNERS.map((banner, index) => <div key={banner.src} ref={element => { slides.current[index + 1] = element }} className="hero-banner-slide" style={{ aspectRatio: `${banner.width} / ${banner.height}` }} role="group" aria-roledescription="slide" aria-label={banner.label} inert={activeSlide !== index + 1}>
+        <Link to={banner.to} aria-label={banner.label}>
+          <img src={banner.src} width={banner.width} height={banner.height} alt={banner.alt} draggable={false} />
+        </Link>
+      </div>)}
     </div>
+    </div>
+    <button type="button" className="hero-carousel-arrow is-prev" aria-label="Previous banner" onClick={() => go(-1)}>‹</button>
+    <button type="button" className="hero-carousel-arrow is-next" aria-label="Next banner" onClick={() => go(1)}>›</button>
+    <div className="hero-carousel-dots">
+      {BANNERS.map((banner, index) => <button key={banner.src} type="button" aria-label={`Show banner ${index + 1}`} aria-current={index + 1 === activeSlide ? 'true' : undefined} className={index + 1 === activeSlide ? 'is-active' : ''} onClick={() => setActiveSlide(index + 1)} />)}
     </div>
     </section>
     <section id="categories" className="home-categories home-container">

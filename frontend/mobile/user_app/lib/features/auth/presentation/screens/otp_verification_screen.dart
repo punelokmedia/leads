@@ -13,6 +13,8 @@ import 'package:user_app/core/utils/snackbar_helper.dart';
 import 'package:user_app/features/auth/presentation/widgets/auth_common_widgets.dart';
 import 'package:user_app/features/auth/shared/auth_providers.dart';
 
+const _otpLength = 4;
+
 class OtpVerificationScreen extends ConsumerStatefulWidget {
   final String phoneNumber;
   final bool isGoogleAuth;
@@ -32,10 +34,13 @@ class OtpVerificationScreen extends ConsumerStatefulWidget {
 
 class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
   final List<TextEditingController> _controllers = List.generate(
-    6,
+    _otpLength,
     (_) => TextEditingController(),
   );
-  final List<FocusNode> _focusNodes = List.generate(6, (_) => FocusNode());
+  final List<FocusNode> _focusNodes = List.generate(
+    _otpLength,
+    (_) => FocusNode(),
+  );
   Timer? _timer;
   static const _resendCooldownSeconds = 150;
   int _start = _resendCooldownSeconds;
@@ -79,15 +84,15 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
   }
 
   void _onOtpChanged(String value, int index) {
-    if (value.length == 1 && index < 5) {
+    if (value.length == 1 && index < _otpLength - 1) {
       _focusNodes[index + 1].requestFocus();
     }
   }
 
   void _onVerify() {
     if (ref.read(authIsLoadingProvider)) return;
-    if (!RegExp(r'^\d{6}$').hasMatch(_otp)) {
-      SnackbarHelper.showWarning(context, 'Enter complete 6-digit OTP');
+    if (_otp.length != _otpLength) {
+      SnackbarHelper.showWarning(context, 'Enter complete 4-digit OTP');
       return;
     }
 
@@ -98,8 +103,13 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
             phoneNumber: widget.phoneNumber,
             otp: _otp,
             token: widget.googleToken,
-            onSuccess: () {
-              if (mounted) context.go(AppRouter.homePath);
+            onSuccess: (needsProfile) {
+              if (!mounted) return;
+              context.go(
+                needsProfile
+                    ? AppRouter.tellUsAboutYourselfPath
+                    : AppRouter.homePath,
+              );
             },
           );
     } else {
@@ -244,7 +254,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                         ),
                         SizedBox(height: 12 * scale),
                         Text(
-                          'We have sent a 6-digit code to',
+                          'We have sent a 4-digit code to',
                           textAlign: TextAlign.center,
                           style: AppTextStyles.inter(
                             fontSize: 17 * scale,
@@ -270,11 +280,13 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                         ],
                         Row(
                           children: List.generate(
-                            6,
+                            _otpLength,
                             (index) => Expanded(
                               child: Padding(
                                 padding: EdgeInsets.only(
-                                  right: index == 5 ? 0 : 9 * scale,
+                                  right: index == _otpLength - 1
+                                      ? 0
+                                      : 9 * scale,
                                 ),
                                 child: Focus(
                                   onKeyEvent: (_, event) {
@@ -295,7 +307,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                                     enabled: !isLoading,
                                     textAlign: TextAlign.center,
                                     keyboardType: TextInputType.number,
-                                    textInputAction: index == 5
+                                    textInputAction: index == _otpLength - 1
                                         ? TextInputAction.done
                                         : TextInputAction.next,
                                     autofillHints: index == 0
@@ -303,7 +315,9 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                                         : null,
                                     inputFormatters: [
                                       FilteringTextInputFormatter.digitsOnly,
-                                      LengthLimitingTextInputFormatter(6),
+                                      LengthLimitingTextInputFormatter(
+                                        _otpLength,
+                                      ),
                                     ],
                                     style: AppTextStyles.inter(
                                       fontSize: 21 * scale,
@@ -349,12 +363,14 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                                     onChanged: (value) {
                                       if (value.length > 1) {
                                         final digits = value.split('');
-                                        final start = digits.length == 6
+                                        final start =
+                                            digits.length == _otpLength
                                             ? 0
                                             : index;
                                         for (
                                           var i = start;
-                                          i < 6 && i - start < digits.length;
+                                          i < _otpLength &&
+                                              i - start < digits.length;
                                           i++
                                         ) {
                                           _controllers[i].text =
@@ -362,7 +378,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                                         }
                                         _focusNodes[math.min(
                                               start + digits.length,
-                                              5,
+                                              _otpLength - 1,
                                             )]
                                             .requestFocus();
                                       } else if (value.isEmpty && index > 0) {
@@ -372,7 +388,7 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                                       }
                                     },
                                     onSubmitted: (_) {
-                                      if (index == 5) _onVerify();
+                                      if (index == _otpLength - 1) _onVerify();
                                     },
                                   ),
                                 ),

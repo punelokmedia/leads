@@ -1,7 +1,7 @@
 import { OAuthHandoff } from '../Models/oauth-handoff.model.js';
 import { MEMBERSHIP_PRICE_INR } from '../Config/membership.js';
 import jwt from "jsonwebtoken";
-import mongoose from "mongoose";
+import { Types } from "mongoose";
 import {
   PHONE_OTP_PURPOSE,
   PHONE_OTP_TTL_MS,
@@ -14,7 +14,7 @@ import {
   hashLocalCode,
 } from "../Services/sms-verification.js";
 import crypto from "crypto";
-import { User } from "../Models/user.model.js";
+import { PendingPhoneSignup, User } from "../Models/user.model.js";
 import { hashPassword, comparePassword } from "../Utils/hash.js";
 import { razorpay } from "../Config/razorpay.config.js";
 import {
@@ -30,8 +30,12 @@ const normalizeIndianPhone = (phoneNumber = "") => {
   return null;
 };
 
-const buildMobilePlaceholderEmail = (phoneNumber) =>
-  `${phoneNumber}.${Date.now()}@mobile.nextleads.local`;
+const mobileLoginAccount = (phoneNumber) => ({
+  phoneNumber,
+  role: "USER",
+  isBlocked: { $ne: true },
+});
+const isPhoneSignupEmail = (email) => /@mobile\.nextleads\.local$/i.test(email);
 const REGISTRATION_FEE_AMOUNT_INR = MEMBERSHIP_PRICE_INR;
 const RAZORPAY_PUBLIC_KEY =
   process.env.RAZORPAY_KEY_ID || process.env.RAZORPAY_KEY || "";
@@ -667,7 +671,7 @@ const otpSentResponse = (res, binding, devCode) =>
 
 const normalizeOtpInput = (value) => {
   const otp = String(value ?? "").trim();
-  return /^\d{4,10}$/.test(otp) ? otp : null;
+  return /^\d{4}$/.test(otp) ? otp : null;
 };
 
 const requestMobileOtp = async (req, res) => {
@@ -685,38 +689,37 @@ const requestMobileOtp = async (req, res) => {
       });
     }
 
-    let user = await User.findOne({ phoneNumber: normalizedPhone });
-    const userId = user?._id ?? new mongoose.Types.ObjectId();
+    const account = mobileLoginAccount(normalizedPhone);
+    const accountUnavailable = () => res.status(403).json({
+      success: false,
+      code: "PHONE_ACCOUNT_UNAVAILABLE",
+      message: "Phone sign-in is unavailable for this account.",
+    });
+    const user = await User.findOne({ phoneNumber: normalizedPhone });
+    if (user && (user.role !== "USER" || user.isBlocked)) return accountUnavailable();
+    const pending = user ? null : await PendingPhoneSignup.findById(normalizedPhone);
+    const activeBinding = user?.phoneVerification ?? pending?.phoneVerification;
+    const userId = user?._id ?? activeBinding?.userId ?? new Types.ObjectId();
     const target = { purpose: PHONE_OTP_PURPOSE.LOGIN, phoneNumber: normalizedPhone, userId };
 
-    if (user && canReuseBinding(user.phoneVerification, target)) {
-      return otpSentResponse(res, user.phoneVerification);
+    if (canReuseBinding(activeBinding, target)) {
+      return otpSentResponse(res, activeBinding);
     }
 
     const { binding, devCode } = await issuePhoneOtp(target);
 
     if (user) {
-      await User.updateOne({ _id: user._id }, { $set: { phoneVerification: binding }, $unset: LEGACY_OTP_FIELDS });
+      const updated = await User.updateOne(
+        { ...account, _id: user._id },
+        { $set: { phoneVerification: binding }, $unset: LEGACY_OTP_FIELDS },
+      );
+      if (!updated.matchedCount) return accountUnavailable();
     } else {
-      try {
-        await User.create({
-          _id: userId,
-          firstname: "New",
-          lastname: "User",
-          email: buildMobilePlaceholderEmail(normalizedPhone),
-          phoneNumber: normalizedPhone,
-          password: null,
-          providers: ["LOCAL"],
-          phoneVerification: binding,
-        });
-      } catch (error) {
-        if (error?.code !== 11000) throw error;
-        // Another request created this phone's account first; bind the code to that account instead.
-        user = await User.findOne({ phoneNumber: normalizedPhone });
-        if (!user) throw error;
-        binding.userId = user._id;
-        await User.updateOne({ _id: user._id }, { $set: { phoneVerification: binding } });
-      }
+      await PendingPhoneSignup.updateOne(
+        { _id: normalizedPhone },
+        { $set: { phoneVerification: binding } },
+        { upsert: true, runValidators: true },
+      );
     }
 
     return otpSentResponse(res, binding, devCode);
@@ -791,15 +794,38 @@ const verifyMobileOtp = async (req, res) => {
     const otp = normalizeOtpInput(rawOtp);
     if (!otp) return invalidOtp(res);
 
-    const candidate = await User.findOne({ phoneNumber: normalizedPhone, isBlocked: { $ne: true } });
-    const binding = candidate?.phoneVerification;
-    if (!candidate || !isBindingFor(binding, { purpose: PHONE_OTP_PURPOSE.LOGIN, phoneNumber: normalizedPhone, userId: candidate._id })) {
+    const account = mobileLoginAccount(normalizedPhone);
+    const candidate = await User.findOne({ phoneNumber: normalizedPhone });
+    if (candidate && (candidate.role !== "USER" || candidate.isBlocked)) return invalidOtp(res);
+    const pending = candidate ? null : await PendingPhoneSignup.findById(normalizedPhone);
+    const binding = candidate?.phoneVerification ?? pending?.phoneVerification;
+    const userId = candidate?._id ?? binding?.userId;
+    if (!isBindingFor(binding, { purpose: PHONE_OTP_PURPOSE.LOGIN, phoneNumber: normalizedPhone, userId })) {
       return invalidOtp(res);
     }
     if (!(await isApprovedCode(binding, otp))) return invalidOtp(res);
 
+    if (!candidate) {
+      const consumed = await PendingPhoneSignup.findOneAndDelete({ _id: normalizedPhone, ...bindingFilter(binding) });
+      if (!consumed) return invalidOtp(res);
+      try {
+        const user = await User.create({
+          _id: userId,
+          firstname: "New",
+          lastname: "User",
+          email: `${normalizedPhone}.${userId}@mobile.nextleads.local`,
+          phoneNumber: normalizedPhone,
+          providers: ["LOCAL"],
+        });
+        return sendMobileLogin(req, res, user);
+      } catch (error) {
+        if (error?.code !== 11000) throw error;
+        return invalidOtp(res);
+      }
+    }
+
     const user = await User.findOneAndUpdate(
-      { _id: candidate._id, phoneNumber: normalizedPhone, isBlocked: { $ne: true }, ...bindingFilter(binding) },
+      { ...account, _id: candidate._id, ...bindingFilter(binding) },
       { $unset: { phoneVerification: 1, ...LEGACY_OTP_FIELDS } },
       { returnDocument: "after" },
     );
@@ -812,7 +838,7 @@ const verifyMobileOtp = async (req, res) => {
 };
 
 const sendMobileLogin = (req, res, user) => {
-  const isNewUser = user.firstname === "New" && user.lastname === "User";
+  const isNewUser = isPhoneSignupEmail(user.email);
   const needsProfile =
     !user.businessName ||
     !user.workType ||
@@ -835,7 +861,7 @@ const sendMobileLogin = (req, res, user) => {
       phoneNumber: user.phoneNumber,
       businessName: user.businessName || "",
       workType: user.workType || "",
-      email: user.email,
+      email: isNewUser ? "" : user.email,
     },
     meta: {
       isNewUser,

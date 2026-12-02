@@ -63,6 +63,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         .googleAuth(
           onSuccess: (String token) {
             if (!mounted) return;
+            final user = ref.read(authControllerProvider).user;
+            if (user?.phoneNumber?.trim().isNotEmpty != true) {
+              context.push(
+                AppRouter.verifyNumberPath,
+                extra: {'isGoogle': true, 'token': token},
+              );
+              return;
+            }
             context.push(AppRouter.tellUsAboutYourselfPath);
           },
         );

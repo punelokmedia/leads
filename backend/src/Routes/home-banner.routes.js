@@ -8,7 +8,7 @@ import { auth, isAdmin } from '../Middlewares/auth.middleware.js';
 const router = express.Router();
 const defaults = {
   business: { title: 'Grow Your Business with NextLead', target: 'leads', file: new URL('../../public/home-banners/business.png', import.meta.url), contentType: 'image/png' },
-  membership: { title: 'NextLead Lifetime Membership at ₹499', target: 'membership', file: new URL('../../public/home-banners/membership.webp', import.meta.url), contentType: 'image/webp' },
+  membership: { title: 'NextLead Lifetime Membership at ₹499', target: 'membership', file: new URL('../../public/home-banners/membership.png', import.meta.url), contentType: 'image/png' },
 };
 const cache = new Map();
 const versionOf = image => createHash('sha256').update(image).digest('hex');

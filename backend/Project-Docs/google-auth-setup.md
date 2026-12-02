@@ -56,6 +56,10 @@ In the same Google Cloud project, register an **Android** OAuth client with:
 - Package: `com.leadssell.user_app`
 - SHA-1: the fingerprint of the certificate used to sign the installed APK.
 
+For Play-distributed builds, register the supplied Play app signing SHA-1
+`73:BF:C7:10:20:B8:B9:7A:7F:A9:77:F9:3E:6E:A2:D5:EE:B8:6C:32`
+for `com.leadssell.user_app` in the same Google Cloud project as the mobile Web OAuth client.
+
 Obtain signing fingerprints from `android/gradlew.bat signingReport` in the
 Flutter project. Register the debug certificate for debug APKs and the actual
 release/Play signing certificate for distributed APKs. Direct release APK builds

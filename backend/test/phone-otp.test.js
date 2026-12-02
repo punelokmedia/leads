@@ -8,11 +8,13 @@ process.env.RESEND_API_KEY = 're_test_only';
 process.env.RAZORPAY_KEY_ID = 'test_key';
 process.env.RAZORPAY_KEY_SECRET = 'test_secret';
 process.env.JWT_SECRET = 'phone-otp-test-only';
-const { requestMobileOtp, requestSessionMobileOtp, verifyMobileOtp, verifySessionMobileOtp } = await import('../src/Controllers/auth.controller.js');
-const { User } = await import('../src/Models/user.model.js');
+const { completeMobileProfile, getUserProfile, updateUserProfile, requestMobileOtp, requestSessionMobileOtp, verifyMobileOtp, verifySessionMobileOtp } = await import('../src/Controllers/auth.controller.js');
+const { auth } = await import('../src/Middlewares/auth.middleware.js');
+const { PendingPhoneSignup, User } = await import('../src/Models/user.model.js');
 const { setTwilioFetch } = await import('../src/Services/sms-verification.js');
+const { resolveGoogleUser } = await import('../src/Utils/google-user.js');
 
-const CODE = '482913';
+const CODE = '0829';
 const TWILIO_ENV = { TWILIO_VERIFY_SERVICE_SID: 'VAtest', TWILIO_API_KEY_SID: 'SKtest', TWILIO_API_KEY_SECRET: 'secret-test' };
 const OTP_ENV_KEYS = ['NODE_ENV', 'SMS_PROVIDER', 'TWILIO_VERIFY_SERVICE_SID', 'TWILIO_VERIFY_PHONE_CHANGE_SERVICE_SID', 'TWILIO_API_KEY_SID', 'TWILIO_API_KEY_SECRET', 'TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN'];
 const savedEnv = Object.fromEntries(OTP_ENV_KEYS.map((key) => [key, process.env[key]]));
@@ -66,6 +68,7 @@ test('missing Twilio configuration in production returns 503 before touching the
 
 test('login OTP: OTP_SENT only after Twilio accepts, without exposing the code', async (t) => {
   t.after(fakeTwilio());
+  await User.create({ firstname: 'Registered', lastname: 'User', email: 'registered@example.invalid', phoneNumber: '9876543211' });
   const res = await invoke(requestMobileOtp, { phoneNumber: '+91 98765 43211' });
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.code, 'OTP_SENT');
@@ -93,11 +96,12 @@ test('login OTP: OTP_SENT only after Twilio accepts, without exposing the code',
 });
 
 test('login OTP: Twilio rejection returns an error and stores nothing', async (t) => {
+  const user = await User.create({ firstname: 'Rejected', lastname: 'User', email: 'rejected@example.invalid', phoneNumber: '9876543212' });
   t.after(fakeTwilio({ sendStatus: 400, sendBody: { code: 60200, message: 'Invalid parameter' } }));
   const res = await invoke(requestMobileOtp, { phoneNumber: '9876543212' });
   assert.equal(res.statusCode, 502);
   assert.equal(res.body.code, 'OTP_SEND_FAILED');
-  assert.equal(await User.findOne({ phoneNumber: '9876543212' }), null, 'no placeholder account for an unsent code');
+  assert.equal((await User.findById(user.id)).phoneVerification, undefined);
 
   t.after(fakeTwilio({ sendStatus: 429, sendBody: { code: 60203, message: 'Max send attempts reached' } }));
   const limited = await invoke(requestMobileOtp, { phoneNumber: '9876543212' });
@@ -110,20 +114,42 @@ test('login OTP: Twilio rejection returns an error and stores nothing', async (t
 
 test('login OTP: wrong code is rejected, valid code logs in once', async (t) => {
   t.after(fakeTwilio());
+  await User.create({ firstname: 'Existing', lastname: 'User', email: 'existing-otp@example.invalid', phoneNumber: '9876543213' });
   await invoke(requestMobileOtp, { phoneNumber: '9876543213' });
-  const wrong = await invoke(verifyMobileOtp, { phoneNumber: '9876543213', otp: '000000' });
+  const wrong = await invoke(verifyMobileOtp, { phoneNumber: '9876543213', otp: '0000' });
   assert.equal(wrong.statusCode, 400);
   assert.equal(wrong.body.code, 'INVALID_OTP');
-  assert.deepEqual(calls.at(-1).form, { To: '+919876543213', Code: '000000' });
+  assert.deepEqual(calls.at(-1).form, { To: '+919876543213', Code: '0000' });
   assert.equal((await invoke(verifyMobileOtp, { phoneNumber: '9876543213', otp: 'abc' })).body.code, 'INVALID_OTP');
+  const checksBeforeInvalidLength = calls.length;
+  assert.equal((await invoke(verifyMobileOtp, { phoneNumber: '9876543213', otp: '123456' })).body.code, 'INVALID_OTP');
+  assert.equal(calls.length, checksBeforeInvalidLength);
 
   const ok = await invoke(verifyMobileOtp, { phoneNumber: '9876543213', otp: CODE });
   assert.equal(ok.statusCode, 200);
   assert.equal(ok.body.code, 'LOGIN_SUCCESS');
   assert.ok(ok.body.token);
   assert.equal(ok.body.data.phoneNumber, '9876543213');
-  assert.equal(ok.body.meta.isNewUser, true);
+  assert.equal(ok.body.meta.isNewUser, false);
   assert.equal((await User.findOne({ phoneNumber: '9876543213' })).phoneVerification, undefined);
+
+  const profileRequest = {
+    header: (name) => name === 'Authorization' ? `Bearer ${ok.body.token}` : undefined,
+  };
+  let handlerResult;
+  const profile = response();
+  await auth(profileRequest, profile, () => { handlerResult = getUserProfile(profileRequest, profile); });
+  await handlerResult;
+  assert.equal(profile.statusCode, 200);
+  assert.equal(String(profile.body.data._id), String(ok.body.data._id));
+
+  const update = response();
+  profileRequest.body = { firstname: 'Updated', lastname: 'User' };
+  handlerResult = undefined;
+  await auth(profileRequest, update, () => { handlerResult = updateUserProfile(profileRequest, update); });
+  await handlerResult;
+  assert.equal(update.statusCode, 200);
+  assert.equal((await User.findById(ok.body.data._id)).firstname, 'Updated');
 
   const before = calls.length;
   assert.equal((await invoke(verifyMobileOtp, { phoneNumber: '9876543213', otp: CODE })).statusCode, 400, 'code is single-use');
@@ -134,7 +160,14 @@ test('login OTP: wrong code is rejected, valid code logs in once', async (t) => 
 
 test('phone change OTP: bound to the signed-in user and number', async (t) => {
   t.after(fakeTwilio());
-  const owner = await User.create({ firstname: 'Owner', lastname: 'Test', email: 'owner@example.invalid' });
+  const googleProfile = { sub: 'phone-link-google-user', email: 'owner@example.invalid', email_verified: true };
+  const allowedEmails = process.env.USER_GOOGLE_ALLOWED_EMAILS;
+  process.env.USER_GOOGLE_ALLOWED_EMAILS = googleProfile.email;
+  t.after(() => {
+    if (allowedEmails === undefined) delete process.env.USER_GOOGLE_ALLOWED_EMAILS;
+    else process.env.USER_GOOGLE_ALLOWED_EMAILS = allowedEmails;
+  });
+  const owner = await resolveGoogleUser(googleProfile);
   const other = await User.create({ firstname: 'Other', lastname: 'Test', email: 'other@example.invalid' });
   const sent = await invoke(requestSessionMobileOtp, { phoneNumber: '9876543214' }, { id: owner.id });
   assert.equal(sent.statusCode, 200);
@@ -145,7 +178,7 @@ test('phone change OTP: bound to the signed-in user and number', async (t) => {
 
   assert.equal((await invoke(verifySessionMobileOtp, { phoneNumber: '9876543214', otp: CODE }, { id: other.id })).statusCode, 400, 'another user cannot use it');
   assert.equal((await invoke(verifySessionMobileOtp, { phoneNumber: '9876543299', otp: CODE }, { id: owner.id })).statusCode, 400, 'another number cannot use it');
-  assert.equal((await invoke(verifySessionMobileOtp, { phoneNumber: '9876543214', otp: '000000' }, { id: owner.id })).statusCode, 400);
+  assert.equal((await invoke(verifySessionMobileOtp, { phoneNumber: '9876543214', otp: '0000' }, { id: owner.id })).statusCode, 400);
 
   const ok = await invoke(verifySessionMobileOtp, { phoneNumber: '9876543214', otp: CODE }, { id: owner.id });
   assert.equal(ok.statusCode, 200);
@@ -154,6 +187,13 @@ test('phone change OTP: bound to the signed-in user and number', async (t) => {
   const updated = await User.findById(owner.id);
   assert.equal(updated.phoneNumber, '9876543214');
   assert.equal(updated.phoneVerification, undefined);
+
+  assert.equal((await invoke(requestMobileOtp, { phoneNumber: updated.phoneNumber })).statusCode, 200);
+  const login = await invoke(verifyMobileOtp, { phoneNumber: updated.phoneNumber, otp: CODE });
+  assert.equal(login.statusCode, 200);
+  assert.equal(String(login.body.data._id), owner.id);
+  assert.equal(login.body.data.email, owner.email);
+  assert.equal((await resolveGoogleUser(googleProfile)).id, owner.id);
 });
 
 test('login and phone change codes cannot be used in each other\'s flow', async (t) => {
@@ -196,10 +236,53 @@ test('Twilio approval for a different verification or number is rejected', async
 test('development fallback: SMS_PROVIDER=local returns a test code without calling Twilio', async () => {
   process.env.NODE_ENV = 'development';
   process.env.SMS_PROVIDER = 'local';
+  await User.create({ firstname: 'Local', lastname: 'User', email: 'local-otp@example.invalid', phoneNumber: '9876543218' });
   const sent = await invoke(requestMobileOtp, { phoneNumber: '9876543218' });
   assert.equal(sent.statusCode, 200);
-  assert.match(sent.body.data.otp, /^\d{6}$/);
+  assert.match(sent.body.data.otp, /^\d{4}$/);
   assert.equal(calls.length, 0);
   assert.equal((await User.findOne({ phoneNumber: '9876543218' })).phoneVerification.codeHash.length, 64);
   assert.equal((await invoke(verifyMobileOtp, { phoneNumber: '9876543218', otp: sent.body.data.otp })).body.code, 'LOGIN_SUCCESS');
+});
+
+test('new phone signs up only after OTP verification and later signs in to the same completed profile', async (t) => {
+  t.after(fakeTwilio());
+  const phoneNumber = '9876543219';
+  const sent = await invoke(requestMobileOtp, { phoneNumber });
+  assert.equal(sent.body.code, 'OTP_SENT');
+  assert.equal(await User.exists({ phoneNumber }), null);
+  assert.ok(await PendingPhoneSignup.exists({ _id: phoneNumber }));
+  assert.equal((await invoke(verifyMobileOtp, { phoneNumber, otp: '0000' })).statusCode, 400);
+  assert.equal(await User.exists({ phoneNumber }), null);
+
+  const results = await Promise.all([1, 2].map(() => invoke(verifyMobileOtp, { phoneNumber, otp: CODE })));
+  assert.deepEqual(results.map(result => result.statusCode).sort(), [200, 400]);
+  const signup = results.find(result => result.statusCode === 200).body;
+  assert.equal(signup.meta.isNewUser, true);
+  assert.equal(signup.meta.needsProfile, true);
+  assert.equal(signup.data.email, '');
+  assert.equal(await PendingPhoneSignup.exists({ _id: phoneNumber }), null);
+  assert.equal(await User.countDocuments({ phoneNumber }), 1);
+
+  const profile = await invoke(completeMobileProfile, {
+    fullName: 'Phone Signup', email: 'phone-signup@example.invalid',
+    city: 'Pune', businessName: 'Next Shop', workType: 'Interior',
+  }, { id: signup.data._id });
+  assert.equal(profile.statusCode, 200);
+  assert.equal((await invoke(requestMobileOtp, { phoneNumber })).body.code, 'OTP_SENT');
+  const login = await invoke(verifyMobileOtp, { phoneNumber, otp: CODE });
+  assert.equal(login.statusCode, 200);
+  assert.equal(String(login.body.data._id), String(signup.data._id));
+  assert.equal(login.body.meta.needsProfile, false);
+});
+
+test('blocked accounts do not receive login OTPs or open signup challenges', async (t) => {
+  t.after(fakeTwilio());
+  const phoneNumber = '9876543221';
+  await User.create({ firstname: 'Blocked', lastname: 'User', email: 'blocked-otp@example.invalid', phoneNumber: '9876543221', isBlocked: true });
+  const result = await invoke(requestMobileOtp, { phoneNumber });
+  assert.equal(result.statusCode, 403);
+  assert.equal(result.body.code, 'PHONE_ACCOUNT_UNAVAILABLE');
+  assert.equal(calls.length, 0);
+  assert.equal(await PendingPhoneSignup.exists({ _id: phoneNumber }), null);
 });

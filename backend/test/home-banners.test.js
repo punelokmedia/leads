@@ -37,7 +37,7 @@ test('server banners expose defaults, restrict uploads and refresh versioned ima
     assert.deepEqual(Buffer.from(await image.arrayBuffer()), original);
     const conditional = await fetch(base + first[0].imageUrl, { headers: { 'If-None-Match': `"${first[0].version}"` } });
     assert.equal(conditional.status, 304);
-    const newImage = await readFile(new URL('../public/home-banners/membership.webp', import.meta.url));
+    const newImage = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8 '), Buffer.alloc(16)]);
     const upload = async (authorization, bytes = newImage, filename = 'new.webp') => {
       const body = new FormData();
       body.append('image', new Blob([bytes]), filename);

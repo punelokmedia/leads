@@ -1,9 +1,10 @@
 import 'package:material_ui/material_ui.dart';
+
 import 'preview_data.dart';
 import 'home_dashboard.dart';
 import 'business_details_page.dart' show AccountPageHeader, accountText;
 import 'profile_design.dart' show profileBackground;
-import 'category_media.dart';
+import 'figma_widgets.dart';
 
 String? categoryArtwork(String name) {
   final value = name.toLowerCase();
@@ -114,10 +115,6 @@ class _CategoryLeadsPageState extends State<CategoryLeadsPage> {
         .toList();
     final order = {
       for (var i = 0; i < widget.leads.length; i++) widget.leads[i]: i,
-    };
-    final images = {
-      for (var i = 0; i < widget.store.leads.length; i++)
-        widget.store.leads[i].id: i % 5,
     };
     leads.sort((a, b) {
       if (a.closed != b.closed) return a.closed ? 1 : -1;
@@ -363,12 +360,19 @@ class _CategoryLeadsPageState extends State<CategoryLeadsPage> {
                             ),
                           ),
                         )
-                      : SliverList.separated(
+                      : SliverList.builder(
                           itemCount: leads.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: 12),
-                          itemBuilder: (_, index) =>
-                              _card(leads[index], images[leads[index].id] ?? 0),
+                          itemBuilder: (_, index) {
+                            final lead = leads[index];
+                            return FigmaLeadCard(
+                              lead: lead,
+                              store: widget.store,
+                              onTap: () => widget.onLead(lead),
+                              onToggleSaved: () => setState(
+                                () => widget.store.toggleSaved(lead),
+                              ),
+                            );
+                          },
                         ),
                 ),
               ),
@@ -408,203 +412,4 @@ class _CategoryLeadsPageState extends State<CategoryLeadsPage> {
       ),
     ),
   );
-
-  String _posted(PreviewLead lead) {
-    if (lead.postedAt == null) return '';
-    final age = DateTime.now().difference(lead.postedAt!);
-    return age.inDays > 0
-        ? 'Posted ${age.inDays} day${age.inDays == 1 ? '' : 's'} ago'
-        : age.inHours > 0
-        ? 'Posted ${age.inHours} hours ago'
-        : 'Posted just now';
-  }
-
-  Widget _card(PreviewLead lead, int index) {
-    final image = name.toLowerCase().contains('paint')
-        ? 'assets/figma/painting-lead-$index.png'
-        : CategoryMedia.getLeadImage(name, leadId: lead.id);
-    final posted = _posted(lead);
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      child: Padding(
-        padding: const EdgeInsets.all(13),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Stack(
-                children: [
-                  Image.asset(
-                    image,
-                    width: 96,
-                    height: 96,
-                    fit: BoxFit.cover,
-                    cacheWidth: (96 * MediaQuery.devicePixelRatioOf(context))
-                        .ceil(),
-                  ),
-                  Positioned(
-                    left: 6,
-                    bottom: 6,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: const Color(0xAA292524),
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                      child: const Padding(
-                        padding: EdgeInsets.all(3),
-                        child: Icon(
-                          Icons.photo_camera_outlined,
-                          size: 12,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFEFF6FF),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              child: Text(
-                                lead.propertyType,
-                                style: accountText(
-                                  10,
-                                  color: homeBlue,
-                                  weight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: IconButton(
-                          tooltip: lead.saved ? 'Unsave lead' : 'Save lead',
-                          padding: EdgeInsets.zero,
-                          onPressed: () =>
-                              setState(() => widget.store.toggleSaved(lead)),
-                          icon: Icon(
-                            lead.saved ? Icons.bookmark : Icons.bookmark_border,
-                            size: 16,
-                            color: const Color(0xFF10B981),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    lead.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: accountText(
-                      14,
-                      color: const Color(0xFF0F172A),
-                      weight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        const WidgetSpan(
-                          alignment: PlaceholderAlignment.middle,
-                          child: Icon(
-                            Icons.location_on_outlined,
-                            size: 11,
-                            color: Color(0xFF94A3B8),
-                          ),
-                        ),
-                        TextSpan(
-                          text:
-                              ' ${lead.city}${posted.isEmpty ? '' : ' | ◷ $posted'}',
-                        ),
-                      ],
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: accountText(10, color: const Color(0xFF7B8DA8)),
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 7),
-                    child: Divider(height: 1, color: Color(0xFFF1F5F9)),
-                  ),
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        TextSpan(
-                          text: _budget(lead),
-                          style: const TextStyle(
-                            color: Color(0xFF0F172A),
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        TextSpan(
-                          text: [
-                            if (lead.area.isNotEmpty) lead.area,
-                            if (lead.timeline.isNotEmpty) lead.timeline,
-                          ].map((value) => '  |  $value').join(),
-                        ),
-                      ],
-                    ),
-                    style: accountText(
-                      11,
-                      color: const Color(0xFF475569),
-                      weight: FontWeight.w400,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: FilledButton(
-                      onPressed: () => widget.onLead(lead),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: homeBlue,
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size(95, 26),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 5,
-                        ),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        shape: const StadiumBorder(),
-                        textStyle: accountText(
-                          11,
-                          color: Colors.white,
-                          weight: FontWeight.w700,
-                        ),
-                      ),
-                      child: const Text('View Lead'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }

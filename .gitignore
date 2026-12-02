@@ -17,3 +17,11 @@ Thumbs.db
 
 # Local browser profiles, recordings, and test artifacts
 /.tmp/
+
+# Python test cache
+.pytest_cache/
+
+# iOS build artifacts (too large for GitHub)
+ios-archive-*/
+ios-build-*/
+*.xcarchive.zip

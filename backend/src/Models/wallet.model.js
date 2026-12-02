@@ -28,5 +28,5 @@ export const WalletTopup = mongoose.model('WalletTopup', new Schema({
   disputed: { type: Boolean, default: false },
   reconciliationRetryAt: Date,
   reconciliationErrorCode: String,
-  status: { type: String, enum: ['CREATED', 'PAID'], default: 'CREATED' },
+  status: { type: String, enum: ['CREATED', 'PAID', 'NEEDS_REVIEW'], default: 'CREATED' },
 }, { timestamps: true }));

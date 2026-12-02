@@ -2,6 +2,7 @@
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:hooks_riverpod/legacy.dart';
+import 'package:user_app/core/errors/app_exception.dart';
 import 'package:user_app/core/errors/error_handler.dart'; // Import your error handler
 import 'package:user_app/features/auth/shared/auth_providers.dart';
 import 'package:user_app/features/cart/shared/cart_providers.dart';
@@ -103,18 +104,13 @@ class AuthController extends StateNotifier<AuthState> {
     required String otp,
     required void Function(bool needsProfile) onSuccess,
   }) async {
+    if (state.isLoading) return;
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final result = await _repo.verifyOtp(phoneNumber: phoneNumber, otp: otp);
-
-      // ✅ ADD THIS LOG
-
-      state = state.copyWith(
-        isLoading: false,
-        token: result.token,
-        user: result.user,
-      );
-
+      state = state.copyWith(token: result.token, user: result.user);
+      await _activateSession(result.token);
+      state = state.copyWith(isLoading: false);
       onSuccess(result.needsProfile);
     } catch (e) {
       final appException = ErrorHandler.handle(e);
@@ -127,31 +123,48 @@ class AuthController extends StateNotifier<AuthState> {
     required String phoneNumber,
     required String otp,
     required String token,
-    required void Function() onSuccess,
+    required void Function(bool needsProfile) onSuccess,
   }) async {
+    if (state.isLoading) return;
     state = state.copyWith(isLoading: true, clearError: true);
     try {
-      await _repo.verifyOtpSession(
+      final user = state.user;
+      if (user == null || state.token != token) {
+        throw const AppException(
+          'Sign in with Google again to verify your number.',
+        );
+      }
+      final response = await _repo.verifyOtpSession(
         phoneNumber: phoneNumber,
         otp: otp,
         token: token,
       );
 
+      final linkedUser = AuthUser.fromJson({
+        ...user.toJson(),
+        'phoneNumber': response['data']['phoneNumber'],
+      });
+      state = state.copyWith(user: linkedUser);
+      await _activateSession(token);
       state = state.copyWith(isLoading: false);
-
-      // Successfully linked phone number to Google account
-      onSuccess();
+      onSuccess(!linkedUser.isProfileComplete);
     } catch (e) {
       final appException = ErrorHandler.handle(e);
       state = state.copyWith(isLoading: false, error: appException.message);
     }
   }
 
-  // ── Google Auth ──
-  Future<void> googleAuth({
-    required void Function(String token)
-    onSuccess, // ✅ Add token parameter here
-  }) async {
+  Future<void> _activateSession(String token) async {
+    await _ref.read(isLoggedInProvider.notifier).setLoggedIn(token);
+    try {
+      await _ref.read(cartRepositoryProvider).syncLocalToRemote();
+    } catch (_) {
+      // Keep local items for a later synchronization attempt.
+    }
+    _ref.invalidate(cartControllerProvider);
+  }
+
+  Future<void> googleAuth({required void Function(String token) onSuccess}) async {
     if (state.isLoading) return;
     state = state.copyWith(isLoading: true, clearError: true);
     try {
@@ -163,29 +176,23 @@ class AuthController extends StateNotifier<AuthState> {
         token: result.token,
       );
 
-      await _ref.read(isLoggedInProvider.notifier).setLoggedIn(result.token);
       _ref.read(profileDraftProvider.notifier).clearDraft();
       _ref
           .read(profileDraftProvider.notifier)
           .updateBasicDetails(
             fullName: result.user.fullName,
             email: result.user.email,
-            businessName: '',
-            city: '',
-            workType: '',
+            businessName: result.user.businessName,
+            city: result.user.city,
+            workType: result.user.workType,
             address: '',
           );
-      // A cart failure must not turn a successful sign-in into a login error.
-      // The repository retains the local cart when synchronization fails.
-      try {
-        await _ref.read(cartRepositoryProvider).syncLocalToRemote();
-      } catch (_) {
-        // Keep local items for a later synchronization attempt.
+      if (result.user.phoneNumber?.trim().isNotEmpty == true) {
+        await _activateSession(result.token);
       }
       state = state.copyWith(isLoading: false);
-      _ref.invalidate(cartControllerProvider);
 
-      onSuccess(result.token); // ✅ Pass the token back to the UI
+      onSuccess(result.token);
     } catch (e) {
       if (e.toString().contains('canceled')) {
         state = state.copyWith(isLoading: false);

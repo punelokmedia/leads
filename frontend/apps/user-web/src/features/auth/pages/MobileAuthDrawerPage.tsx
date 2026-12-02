@@ -1,4 +1,6 @@
 import { apiFetch } from '@/features/auth/session'
+import { GOOGLE_PHONE_LINK_SESSION } from '@/features/auth/googleHandoff'
+import { notifyUserSessionChanged } from '@/features/auth/useUserToken'
 import { ProfileCompletionForm } from './ProfileCompletionForm'
 import { Navigate } from 'react-router-dom'
 
@@ -35,13 +37,12 @@ export function MobileAuthDrawerPage() {
   const [searchParams] = useSearchParams()
   const isMembershipFlow = searchParams.get('flow') === 'membership'
   const isGoogleOnboardingFlow = searchParams.get('flow') === 'google'
-  const [step, setStep] = useState(isMembershipFlow ? 5 : isGoogleOnboardingFlow ? 4 : searchParams.get('method') === 'phone' ? 2 : 1)
-  const [authIntent, setAuthIntent] = useState<'login' | 'signup'>('login')
+  const [step, setStep] = useState(isMembershipFlow ? 5 : isGoogleOnboardingFlow || searchParams.get('method') === 'phone' ? 2 : 1)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [phoneNumber, setPhoneNumber] = useState('')
-  const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', ''])
+  const [otpDigits, setOtpDigits] = useState(['', '', '', ''])
   const [token, setToken] = useState('')
   const [referralCode, setReferralCode] = useState(() => searchParams.get('ref')?.trim().toUpperCase() || sessionStorage.getItem('pending_referral_code') || '')
   useEffect(() => {
@@ -70,8 +71,14 @@ export function MobileAuthDrawerPage() {
   useEffect(() => {
     if (!isGoogleOnboardingFlow && !isMembershipFlow) return
 
-    const userToken = localStorage.getItem('user_token') || ''
-    if (!userToken) return
+    const pending = isGoogleOnboardingFlow
+      ? JSON.parse(sessionStorage.getItem(GOOGLE_PHONE_LINK_SESSION) || 'null')
+      : null
+    const userToken = pending?.token || localStorage.getItem('user_token') || ''
+    if (!userToken) {
+      navigate('/login', { replace: true })
+      return
+    }
 
     setToken(userToken)
 
@@ -87,7 +94,7 @@ export function MobileAuthDrawerPage() {
     } = {}
 
     try {
-      profile = JSON.parse(localStorage.getItem('user_profile') || '{}')
+      profile = pending?.profile ?? JSON.parse(localStorage.getItem('user_profile') || '{}')
     } catch {
       profile = {}
     }
@@ -112,7 +119,9 @@ export function MobileAuthDrawerPage() {
       Boolean(profile.businessName) &&
       Boolean(profile.workType)
 
-    if (hasProfile && !sessionStorage.getItem('pending_referral_code') && (!isMembershipFlow || profile.registrationFeePaid)) {
+    if (isGoogleOnboardingFlow && !profile.phoneNumber) {
+      setStep(2)
+    } else if (hasProfile && !sessionStorage.getItem('pending_referral_code') && (!isMembershipFlow || profile.registrationFeePaid)) {
       navigate('/', { replace: true })
     } else {
       setStep(isMembershipFlow ? 5 : 4)
@@ -129,7 +138,11 @@ export function MobileAuthDrawerPage() {
     let lastError: Error | null = null
     for (const baseUrl of API_BASE_URL_CANDIDATES) {
       try {
-        return await apiFetch(`${baseUrl}/api/v1${path}`, init)
+        const url = `${baseUrl}/api/v1${path}`
+        if (isGoogleOnboardingFlow && path.endsWith('-otp-session')) {
+          return await fetch(url, init)
+        }
+        return await apiFetch(url, init)
       } catch (networkError) {
         lastError =
           networkError instanceof Error
@@ -195,7 +208,10 @@ export function MobileAuthDrawerPage() {
     setError('')
     setSuccess('')
     const otp = otpDigits.join('')
-    if (otp.length !== 6) return setError('Please enter 6-digit OTP.')
+    if (otp.length !== otpDigits.length) return setError('Please enter 4-digit OTP.')
+    const googleLinkSession = isGoogleOnboardingFlow
+      ? sessionStorage.getItem(GOOGLE_PHONE_LINK_SESSION)
+      : null
     try {
       setIsLoading(true)
       const response = await requestAuth(
@@ -216,26 +232,35 @@ export function MobileAuthDrawerPage() {
         throw new Error(payload?.message ?? 'OTP verification failed.')
       }
       if (isGoogleOnboardingFlow) {
-        const userProfileRaw = localStorage.getItem('user_profile') || '{}'
+        if (googleLinkSession !== sessionStorage.getItem(GOOGLE_PHONE_LINK_SESSION)) return
+        const pending = JSON.parse(googleLinkSession || 'null')
         let userProfile: Record<string, unknown> = {}
         try {
-          userProfile = JSON.parse(userProfileRaw)
+          userProfile = pending?.profile ?? JSON.parse(localStorage.getItem('user_profile') || '{}')
         } catch {
           userProfile = {}
         }
-        userProfile.phoneNumber = phoneNumber
+        userProfile.phoneNumber = payload.data.phoneNumber
         localStorage.setItem('user_profile', JSON.stringify(userProfile))
-        setStep(4)
+        if (pending) {
+          localStorage.setItem('user_token', pending.token)
+          sessionStorage.removeItem(GOOGLE_PHONE_LINK_SESSION)
+          notifyUserSessionChanged()
+        }
+        if (Object.values(profileForm).every(value => value.trim()) && !referralCode.trim()) {
+          navigate('/', { replace: true })
+        } else {
+          setStep(4)
+        }
       } else {
         const userToken = payload?.token as string
         if (userToken) {
           localStorage.setItem('user_token', userToken)
-          localStorage.setItem('has_signed_in', '1')
-          window.dispatchEvent(new Event('user-session-changed'))
           localStorage.setItem('user_profile', JSON.stringify(payload?.data ?? {}))
+          notifyUserSessionChanged()
           setToken(userToken)
         }
-        if (authIntent === 'signup' || payload?.meta?.needsProfile || referralCode.trim()) {
+        if (payload?.meta?.needsProfile || referralCode.trim()) {
           setStep(4)
         } else {
           localStorage.setItem('auth_provider', 'mobile-otp')
@@ -422,7 +447,10 @@ export function MobileAuthDrawerPage() {
                 type="button"
                 onClick={() => {
                   setError(''); setSuccess('')
-                  if (step === 1 || (isGoogleOnboardingFlow && step === 4) || isMembershipFlow) navigate('/')
+                  if (isGoogleOnboardingFlow && step === 2) {
+                    sessionStorage.removeItem(GOOGLE_PHONE_LINK_SESSION)
+                    navigate('/login', { replace: true })
+                  } else if (step === 1 || (isGoogleOnboardingFlow && step === 4) || isMembershipFlow) navigate('/')
                   else if (step === 4) setStep(2)
                   else setStep((prev) => Math.max(1, prev - 1))
                 }}
@@ -435,7 +463,13 @@ export function MobileAuthDrawerPage() {
             ) : (
               <span />
             )}
-            <Link to="/" className="text-xs font-semibold text-[#7a8fae] hover:underline">
+            <Link
+              to="/"
+              onClick={() => {
+                if (isGoogleOnboardingFlow) sessionStorage.removeItem(GOOGLE_PHONE_LINK_SESSION)
+              }}
+              className="text-xs font-semibold text-[#7a8fae] hover:underline"
+            >
               Close
             </Link>
           </div>
@@ -443,39 +477,20 @@ export function MobileAuthDrawerPage() {
           {step === 3 ? <h1 className="text-3xl font-bold text-[#13233d]">Enter OTP</h1> : null}
           {step === 5 ? <h1 className="text-3xl font-bold text-[#13233d]">Lifetime membership</h1> : null}
           {referralCode && step < 4 && <p className="mt-3 break-all rounded-xl bg-violet-50 p-3 text-sm text-violet-800">Invitation code: {referralCode}. It will be filled in during profile setup.</p>}
-          {step === 2 ? <p className="mt-1 text-sm text-[#7a8fae]">We will send you an OTP on this number</p> : null}
-          {step === 3 ? <p className="mt-1 text-sm text-[#7a8fae]">We have sent a 6 digit OTP on +91 {phoneNumber}</p> : null}
+          {step === 2 ? (
+            <p className="mt-1 text-sm text-[#7a8fae]">
+              {isGoogleOnboardingFlow
+                ? 'Verify your mobile number to sign in to this account with Google or your phone.'
+                : 'We’ll send a code to sign you in or create your account.'}
+            </p>
+          ) : null}
+          {step === 3 ? <p className="mt-1 text-sm text-[#7a8fae]">We have sent a 4-digit OTP on +91 {phoneNumber}</p> : null}
 
           {error ? <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
           {success ? <p className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{success}</p> : null}
 
           {step === 2 ? (
             <div className="mt-6 space-y-4">
-              <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#f5f3ff] p-1">
-                <button
-                  type="button"
-                  onClick={() => setAuthIntent('login')}
-                  className={`h-9 rounded-lg text-sm font-semibold transition ${
-                    authIntent === 'login'
-                      ? 'bg-white text-[#0066ff] shadow-sm'
-                      : 'text-[#7A73A8] hover:text-[#0066ff]'
-                  }`}
-                >
-                  Login
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAuthIntent('signup')}
-                  className={`h-9 rounded-lg text-sm font-semibold transition ${
-                    authIntent === 'signup'
-                      ? 'bg-white text-[#0066ff] shadow-sm'
-                      : 'text-[#7A73A8] hover:text-[#0066ff]'
-                  }`}
-                >
-                  Signup
-                </button>
-              </div>
-
               <div className="flex items-center rounded-xl border border-[#d5e1f0] px-3">
                 <span className="text-sm text-[#777396]">+91</span>
                 <input

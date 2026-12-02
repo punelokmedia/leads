@@ -31,6 +31,28 @@ after(async () => { await mongoose.disconnect(); if (mongo) await mongo.stop(); 
 const user = name => User.create({ firstname: name, lastname: 'Test', email: name + '@example.invalid' });
 const balance = async id => (await User.findById(id).select('+walletBalancePaise')).walletBalancePaise;
 
+test('captured top-up for a missing account leaves the reconciliation queue and retains the payment record', async () => {
+  const accountId = new mongoose.Types.ObjectId();
+  const topup = await WalletTopup.create({
+    user: accountId,
+    amountPaise: 1000,
+    gatewayOrderId: 'order_missing_account',
+    reconciliationErrorCode: 'USER_NOT_FOUND',
+    reconciliationRetryAt: new Date(Date.now() + 86400000),
+  });
+  const payment = { id: 'pay_missing_account', order_id: topup.gatewayOrderId, amount: 1000, currency: 'INR', status: 'captured' };
+
+  assert.equal((await creditCapturedTopup(payment)).status, 'NEEDS_REVIEW');
+  assert.equal((await creditCapturedTopup(payment)).status, 'NEEDS_REVIEW');
+
+  const stored = await WalletTopup.findById(topup.id);
+  assert.equal(stored.paymentId, payment.id);
+  assert.equal(stored.reconciliationErrorCode, 'USER_NOT_FOUND');
+  assert.equal(stored.reconciliationRetryAt, undefined);
+  assert.equal(await WalletTopup.exists({ _id: topup.id, status: 'CREATED' }), null);
+  assert.equal(await WalletEntry.countDocuments({ user: accountId }), 0);
+});
+
 test('Add money API verifies payment then exposes updated balance and complete private paginated history', async t => {
   process.env.JWT_SECRET = 'wallet-test-jwt';
   process.env.RAZORPAY_KEY_ID = 'wallet-test-key';
@@ -39,7 +61,11 @@ test('Add money API verifies payment then exposes updated balance and complete p
   const { razorpay } = await import('../src/Config/razorpay.config.js');
   const buyer = await user('historybuyer');
   const outsider = await user('historyoutsider');
+  const log = t.mock.method(console, 'error', () => {});
   t.mock.method(razorpay.orders, 'create', async order => {
+    if (order.amount === 123) {
+      throw { statusCode: 401, error: { code: 'BAD_REQUEST_ERROR', description: 'Authentication failed' } };
+    }
     assert.ok([50000, 10000000].includes(order.amount));
     assert.equal(order.currency, 'INR');
     return { id: order.amount === 10000000 ? 'order_maximum_topup' : 'order_history' };
@@ -65,6 +91,15 @@ test('Add money API verifies payment then exposes updated balance and complete p
   try {
     assert.equal((await call('', null)).status, 401, 'WAL062');
     assert.equal((await call('', null, undefined, 'invalid-token')).status, 401);
+    assert.deepEqual(await call('/topup', buyer, { amountPaise: 123 }), {
+      status: 503,
+      success: false,
+      message: 'Wallet unavailable. Please retry.',
+    });
+    const gatewayFailure = log.mock.calls.find(({ arguments: args }) => args[0] === 'Wallet request failed')?.arguments[1].error;
+    assert.equal(gatewayFailure?.upstreamStatus, 401);
+    assert.equal(gatewayFailure?.code, 'BAD_REQUEST_ERROR');
+    assert.equal(gatewayFailure?.message, 'Authentication failed');
     const topup = await call('/topup', buyer, { amountPaise: 50000 });
     assert.equal(topup.data.razorpayOrderId, 'order_history');
     const maximum = await call('/topup', buyer, { amountPaise: 10000000 });

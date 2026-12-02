@@ -2,11 +2,17 @@
 
 Base URL: `http://localhost:5000/api/v1/auth`
 
+Mobile sign-in and signed-in phone verification both require a four-digit
+code. Configure Code Length to 4 for `TWILIO_VERIFY_SERVICE_SID` and for
+`TWILIO_VERIFY_PHONE_CHANGE_SERVICE_SID` when it points to a separate service.
+Coordinate the Twilio setting with the backend and client rollout. Older mobile
+builds with six-digit inputs need an update to sign in by phone after the switch.
+
 ## 1) Request Mobile OTP
 
 - **Method:** `POST`
 - **Endpoint:** `/mobile/request-otp`
-- **Purpose:** New/existing user ke mobile par OTP bhejna.
+- **Purpose:** Send a four-digit OTP for phone signup or sign-in. New phone numbers create an account after OTP verification succeeds.
 
 Request body:
 ```json
@@ -23,7 +29,7 @@ Success response:
   "message": "OTP sent successfully.",
   "data": {
     "phoneNumber": "9876543210",
-    "otp": "123456"
+    "otp": "1234"
   }
 }
 ```
@@ -42,7 +48,7 @@ Request body:
 ```json
 {
   "phoneNumber": "9876543210",
-  "otp": "123456"
+  "otp": "1234"
 }
 ```
 
@@ -254,7 +260,7 @@ Request body:
 ```json
 {
   "phoneNumber": "9876543210",
-  "otp": "123456"
+  "otp": "1234"
 }
 ```
 

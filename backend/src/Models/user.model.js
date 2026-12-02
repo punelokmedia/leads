@@ -1,5 +1,19 @@
 import mongoose, { Schema } from "mongoose";
 
+const phoneVerificationSchema = new Schema(
+  {
+    purpose: { type: String, enum: ["LOGIN", "PHONE_CHANGE"], required: true },
+    phoneNumber: { type: String, required: true },
+    userId: { type: Schema.Types.ObjectId, required: true },
+    provider: { type: String, enum: ["twilio", "local"], required: true },
+    verificationSid: String,
+    codeHash: String,
+    sentAt: { type: Date, required: true },
+    expiresAt: { type: Date, required: true },
+  },
+  { _id: false },
+);
+
 const AddressSchema = new Schema(
   {
     label: {
@@ -155,19 +169,7 @@ const UserSchema = new Schema(
     // Active phone OTP, bound to one purpose, phone number and user. With Twilio the
     // code never reaches this server; the dev-only local provider stores only a hash.
     phoneVerification: {
-      type: new Schema(
-        {
-          purpose: { type: String, enum: ["LOGIN", "PHONE_CHANGE"], required: true },
-          phoneNumber: { type: String, required: true },
-          userId: { type: Schema.Types.ObjectId, required: true },
-          provider: { type: String, enum: ["twilio", "local"], required: true },
-          verificationSid: String,
-          codeHash: String,
-          sentAt: { type: Date, required: true },
-          expiresAt: { type: Date, required: true },
-        },
-        { _id: false },
-      ),
+      type: phoneVerificationSchema,
       default: undefined,
     },
     registrationFeePaid: {
@@ -218,3 +220,10 @@ UserSchema.set("toJSON", {
 });
 
 export const User = mongoose.model("User", UserSchema);
+
+const pendingPhoneSignupSchema = new Schema({
+  _id: String,
+  phoneVerification: { type: phoneVerificationSchema, required: true },
+});
+pendingPhoneSignupSchema.index({ "phoneVerification.expiresAt": 1 }, { expireAfterSeconds: 0 });
+export const PendingPhoneSignup = mongoose.model("PendingPhoneSignup", pendingPhoneSignupSchema);

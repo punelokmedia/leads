@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+
 import '../payments/presentation/widgets/wallet_card.dart';
 import '../auth/shared/auth_providers.dart';
 import 'preview_data.dart';
@@ -138,12 +139,14 @@ class FigmaLeadCard extends StatelessWidget {
   final PreviewLead lead;
   final PreviewStore store;
   final VoidCallback onTap;
+  final VoidCallback? onToggleSaved;
   final bool purchased;
   const FigmaLeadCard({
     super.key,
     required this.lead,
     required this.store,
     required this.onTap,
+    this.onToggleSaved,
     this.purchased = false,
   });
   @override
@@ -152,6 +155,14 @@ class FigmaLeadCard extends StatelessWidget {
         lead.category >= 0 && lead.category < store.categories.length
         ? store.categories[lead.category].name
         : '';
+    if (!purchased) {
+      return _BrowseLeadCard(
+        lead: lead,
+        category: category,
+        onTap: onTap,
+        onToggleSaved: onToggleSaved,
+      );
+    }
     final posted = lead.postedAt;
     final elapsed = posted == null ? null : DateTime.now().difference(posted);
     final age = elapsed == null || elapsed.isNegative
@@ -344,5 +355,229 @@ class FigmaLeadCard extends StatelessWidget {
         ),
       ),
     ],
+  );
+}
+
+class _BrowseLeadCard extends StatelessWidget {
+  const _BrowseLeadCard({
+    required this.lead,
+    required this.category,
+    required this.onTap,
+    this.onToggleSaved,
+  });
+
+  final PreviewLead lead;
+  final String category;
+  final VoidCallback onTap;
+  final VoidCallback? onToggleSaved;
+
+  @override
+  Widget build(BuildContext context) {
+    final unavailable = lead.closed || lead.availableSlots == 0;
+    final statusColor = unavailable
+        ? const Color(0xFFB91C1C)
+        : const Color(0xFF166534);
+    final status = lead.expired
+        ? 'Expired'
+        : lead.reserved
+        ? 'Reserved'
+        : unavailable
+        ? 'Sold out'
+        : '${lead.availableSlots} ${lead.availableSlots == 1 ? 'slot' : 'slots'} available';
+
+    return Card(
+      color: Colors.white,
+      elevation: 3,
+      shadowColor: const Color(0x300065DD),
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: Color(0xFFE5EDFA)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: unavailable && !lead.joined ? null : onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(9, 9, 9, 4),
+          child: LayoutBuilder(
+            builder: (context, constraints) => Column(
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image.asset(
+                        CategoryMedia.getLeadImage(category, leadId: lead.id),
+                        width: (constraints.maxWidth * .30).clamp(64.0, 170.0),
+                        height: 104,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            lead.title,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: figmaNavy,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          _metadata(
+                            Icons.location_on,
+                            [lead.city, lead.state]
+                                .where((value) => value.trim().isNotEmpty)
+                                .toSet()
+                                .join(', '),
+                          ),
+                          if (lead.propertyType.trim().isNotEmpty)
+                            _metadata(Icons.home_outlined, lead.propertyType),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    SizedBox(
+                      width: 76,
+                      child: Column(
+                        children: [
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: unavailable
+                                  ? const Color(0xFFFEE2E2)
+                                  : const Color(0xFFECF9DC),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 4,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.share_outlined,
+                                    size: 14,
+                                    color: statusColor,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      '${lead.buyers}/${lead.maxBuyers}',
+                                      style: TextStyle(
+                                        color: statusColor,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          Text(
+                            status,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: statusColor,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const Divider(height: 9, color: Color(0xFFE5EDFA)),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.handyman_outlined,
+                      size: 19,
+                      color: figmaBlue,
+                    ),
+                    const SizedBox(width: 5),
+                    Expanded(
+                      child: Text(
+                        category,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: figmaNavy,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (onToggleSaved != null)
+                      IconButton(
+                        tooltip: lead.saved ? 'Unsave lead' : 'Save lead',
+                        onPressed: onToggleSaved,
+                        icon: Icon(
+                          lead.saved ? Icons.bookmark : Icons.bookmark_border,
+                          size: 18,
+                          color: figmaBlue,
+                        ),
+                      ),
+                    Flexible(
+                      flex: 2,
+                      child: FilledButton(
+                        onPressed: unavailable && !lead.joined ? null : onTap,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: figmaBlue,
+                          foregroundColor: Colors.white,
+                          disabledBackgroundColor: const Color(0xFFE2E5EF),
+                          disabledForegroundColor: const Color(0xFF626B80),
+                          padding: const EdgeInsets.symmetric(horizontal: 9),
+                          shape: const StadiumBorder(),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                lead.joined ? 'View Details' : 'View Lead',
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(Icons.arrow_forward, size: 15),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _metadata(IconData icon, String value) => Padding(
+    padding: const EdgeInsets.only(bottom: 3),
+    child: Row(
+      children: [
+        Icon(icon, size: 13, color: const Color(0xFF5B78AE)),
+        const SizedBox(width: 3),
+        Expanded(
+          child: Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: figmaNavy, fontSize: 11),
+          ),
+        ),
+      ],
+    ),
   );
 }

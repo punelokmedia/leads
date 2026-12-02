@@ -89,9 +89,7 @@ class AuthRepository {
 
     final body = res.data as Map<String, dynamic>;
 
-    // 1. Save Token
     final String token = body['token'] as String;
-    await _storage.write(key: 'auth_token', value: token);
 
     // 2. Extract meta object
     final Map<String, dynamic>? meta = body['meta'] as Map<String, dynamic>?;
@@ -233,9 +231,6 @@ class AuthRepository {
     }
     final userData = body['user'] as Map<String, dynamic>;
     final token = body['token'] as String;
-
-    // ✅ SAVE TOKEN IMMEDIATELY TO STORAGE
-    await _storage.write(key: 'auth_token', value: token);
 
     return (user: AuthUser.fromJson(userData), token: token);
   }

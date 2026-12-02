@@ -63,12 +63,10 @@ class ProfileController extends StateNotifier<ProfileState> {
       // 1. Call backend logout API
       await _repository.logout();
 
-      // ✅ 3. Use _ref to read the secure storage provider
-      final secureStorage = _ref.read(secureStorageProvider);
-      await secureStorage.deleteAll();
+      await _ref.read(isLoggedInProvider.notifier).setLoggedOut();
 
       // ✅ 4. Clear the local profile data from state
-      state = const ProfileState();
+      if (mounted) state = const ProfileState();
 
       onSuccess();
     } catch (_) {

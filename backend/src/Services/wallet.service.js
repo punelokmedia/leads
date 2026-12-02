@@ -17,17 +17,17 @@ export async function creditCapturedTopup(payment, userId) {
     const topup = await WalletTopup.findOne({ gatewayOrderId: payment.order_id }).session(session);
     if (!topup || (userId && String(topup.user) !== String(userId))) throw new CheckoutError('TOPUP_NOT_FOUND', 'Top-up not found.', 404);
     if (payment.status !== 'captured' || payment.currency !== 'INR' || payment.amount !== topup.amountPaise || payment.amount_refunded > 0) throw new CheckoutError('PAYMENT_MISMATCH', 'Payment is not a valid captured top-up.', 400);
-    if (topup.status === 'PAID') {
-      if (topup.paymentId !== payment.id) throw new CheckoutError('DUPLICATE_PAYMENT', 'Top-up already paid with another payment.', 409);
+    if (topup.status === 'PAID' || topup.status === 'NEEDS_REVIEW') {
+      if (topup.paymentId !== payment.id) throw new CheckoutError('DUPLICATE_PAYMENT', 'Another payment is already recorded for this top-up.', 409);
       return topup;
     }
-    topup.status = 'PAID';
+    const user = await User.updateOne({ _id: topup.user, role: 'USER' }, { $inc: { walletBalancePaise: topup.amountPaise } }, { session });
+    topup.status = user.matchedCount ? 'PAID' : 'NEEDS_REVIEW';
     topup.paymentId = payment.id;
     topup.reconciliationRetryAt = undefined;
-    topup.reconciliationErrorCode = undefined;
+    topup.reconciliationErrorCode = user.matchedCount ? undefined : 'USER_NOT_FOUND';
     await topup.save({ session });
-    const user = await User.updateOne({ _id: topup.user, role: 'USER' }, { $inc: { walletBalancePaise: topup.amountPaise } }, { session });
-    if (!user.matchedCount) throw new CheckoutError('USER_NOT_FOUND', 'Account unavailable.', 409);
+    if (!user.matchedCount) return topup;
     await WalletEntry.create([{ user: topup.user, key: `topup:${topup.id}`, kind: 'TOPUP', amountPaise: topup.amountPaise }], { session });
     await notifyUser({ user: topup.user, eventKey: `topup:${topup._id}`, type: 'WALLET_CREDIT', title: 'Wallet credited', message: 'Your payment is confirmed and money has been added to your wallet.', targetId: topup._id }, session);
     return topup;

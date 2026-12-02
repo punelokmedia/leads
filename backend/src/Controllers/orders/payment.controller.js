@@ -140,7 +140,11 @@ export function startPaymentMaintenance() {
       const topups = await WalletTopup.find({
         status: 'CREATED',
         gatewayOrderId: { $type: 'string' },
-        $or: [{ reconciliationRetryAt: null }, { reconciliationRetryAt: { $lte: new Date() } }],
+        $or: [
+          { reconciliationErrorCode: 'USER_NOT_FOUND' },
+          { reconciliationRetryAt: null },
+          { reconciliationRetryAt: { $lte: new Date() } },
+        ],
       }).sort({ updatedAt: 1 }).limit(20);
       for (const topup of topups) {
         let operation = 'list Razorpay order payments';
@@ -151,22 +155,17 @@ export function startPaymentMaintenance() {
             operation = 'fetch captured Razorpay payment';
             const capturedPayment = await razorpay.payments.fetch(payment.id);
             operation = 'credit wallet';
-            await creditCapturedTopup(capturedPayment);
+            const result = await creditCapturedTopup(capturedPayment);
+            if (result.status === 'NEEDS_REVIEW') break;
           }
         } catch (error) {
-          if (operation === 'credit wallet' && error instanceof CheckoutError && error.code === 'USER_NOT_FOUND') {
-            await WalletTopup.updateOne({ _id: topup._id, status: 'CREATED' }, { $set: {
-              reconciliationErrorCode: error.code,
-              reconciliationRetryAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-            } });
-          }
           console.error('Top-up reconciliation failed:', {
             topupId: String(topup._id),
             operation,
             ...paymentErrorDetails(error),
           });
         }
-        await WalletTopup.updateOne({ _id: topup._id }, { $set: { updatedAt: new Date() } });
+        await WalletTopup.updateOne({ _id: topup._id, status: 'CREATED' }, { $set: { updatedAt: new Date() } });
       }
       await processRefunds(razorpay);
       await exportSecurityAudit();

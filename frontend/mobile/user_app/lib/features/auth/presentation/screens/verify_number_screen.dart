@@ -8,6 +8,7 @@ import 'package:user_app/app/app_router.dart';
 import 'package:user_app/core/theme/app_text_styles.dart';
 import 'package:user_app/core/utils/snackbar_helper.dart';
 import 'package:user_app/features/auth/presentation/widgets/auth_common_widgets.dart';
+
 import '../../shared/auth_providers.dart';
 
 class VerifyNumberScreen extends ConsumerStatefulWidget {
@@ -163,7 +164,9 @@ class _VerifyNumberScreenState extends ConsumerState<VerifyNumberScreen> {
                           ),
                           SizedBox(height: 17 * scale),
                           Text(
-                            'We\u2019ll send you an OTP to verify\nyour number.',
+                            widget.isGoogleAuth
+                                ? 'Verify your number to sign in with Google or your phone.'
+                                : 'We’ll send a code to sign you in or create your account.',
                             textAlign: TextAlign.center,
                             style: AppTextStyles.inter(
                               fontSize: 17 * scale,

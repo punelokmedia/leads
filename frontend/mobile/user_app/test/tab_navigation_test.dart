@@ -21,9 +21,57 @@ import 'package:user_app/features/cart/shared/cart_providers.dart';
 import 'package:user_app/features/payments/presentation/widgets/wallet_card.dart';
 import 'package:user_app/features/home/presentation/widgets/home_banner_carousel.dart';
 import 'package:user_app/core/network/dio_provider.dart';
+import 'package:user_app/features/auth/shared/auth_providers.dart';
 import 'package:user_app/app/app_router.dart';
 
 void main() {
+  testWidgets('a signed-in user with an unnamed profile can open the editor', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({'auth_token': 'phone-session'});
+    final dio = Dio();
+    final store = LiveStore(dio, signedIn: true);
+    final router = GoRouter(
+      initialLocation: AppRouter.profilePath,
+      routes: [
+        GoRoute(
+          path: AppRouter.profilePath,
+          builder: (_, _) => const LiveHome(initialPage: 3),
+        ),
+        GoRoute(
+          path: AppRouter.editProfilePath,
+          builder: (_, _) => const Scaffold(body: Text('Profile editor')),
+        ),
+        GoRoute(
+          path: '/account',
+          builder: (_, _) => const Scaffold(body: Text('Account overview')),
+        ),
+      ],
+    );
+    final container = ProviderContainer(
+      overrides: [
+        dioProvider.overrideWithValue(dio),
+        liveStoreProvider.overrideWithValue(store),
+        walletProvider.overrideWith((ref) async => {'balancePaise': 0}),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(router.dispose);
+    addTearDown(store.dispose);
+    addTearDown(dio.close);
+    await container.read(isLoggedInProvider.notifier).checkAuthStatus();
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit Profile'));
+    await tester.pumpAndSettle();
+    expect(find.text('Profile editor'), findsOneWidget);
+  });
+
   testWidgets('Home to My Leads to Cart to Membership opens Membership', (
     tester,
   ) async {

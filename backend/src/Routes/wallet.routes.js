@@ -19,12 +19,18 @@ const handle = work => async (req, res) => {
   catch (error) {
     // Keep unexpected failures diagnosable in hosting logs without logging
     // request bodies, authorization headers, or payment signatures.
-    if (!error.status || error.status >= 500) console.error('Wallet request failed', {
+    if (!error?.status || error.status >= 500) console.error('Wallet request failed', {
       method: req.method, path: req.path,
       requestId: req.headers['x-vercel-id'],
-      error: { name: error.name, code: error.code, message: error.message, stack: error.stack },
+      error: {
+        name: error?.name,
+        upstreamStatus: error?.statusCode,
+        code: error?.error?.code ?? error?.code,
+        message: error?.error?.description ?? error?.message ?? 'No error description returned',
+        stack: error?.stack,
+      },
     });
-    res.status(error.status || 503).json({ success: false, code: error.code, message: error.status ? error.message : 'Wallet unavailable. Please retry.' });
+    res.status(error?.status || 503).json({ success: false, code: error?.code, message: error?.status ? error.message : 'Wallet unavailable. Please retry.' });
   }
 };
 router.get('/', handle(async req => {
@@ -64,7 +70,11 @@ router.post('/verify', handle(async req => {
   if (typeof razorpayOrderId !== 'string' || typeof razorpayPaymentId !== 'string' || !validSignature(`${razorpayOrderId}|${razorpayPaymentId}`, razorpaySignature, process.env.RAZORPAY_KEY_SECRET || process.env.RAZORPAY_SECRET)) throw Object.assign(new Error('Invalid payment signature.'), { status: 400 });
   // Ownership is checked before fetching a payment from the gateway.
   if (!await WalletTopup.exists({ gatewayOrderId: razorpayOrderId, user: req.user.id })) throw Object.assign(new Error('Top-up not found.'), { status: 404 });
-  return creditCapturedTopup(await razorpay.payments.fetch(razorpayPaymentId), req.user.id);
+  const topup = await creditCapturedTopup(await razorpay.payments.fetch(razorpayPaymentId), req.user.id);
+  if (topup.status === 'NEEDS_REVIEW') {
+    throw new CheckoutError('TOPUP_NEEDS_REVIEW', 'Your payment was received and needs review. Contact support before paying again.', 409);
+  }
+  return topup;
 }));
 router.post('/membership', handle(req => purchaseMembership(req.user.id)));
 router.post('/purchase', handle(req => purchaseWithWallet(req.user.id, req.body?.leadIds, req.body?.expectedTotalPaise)));

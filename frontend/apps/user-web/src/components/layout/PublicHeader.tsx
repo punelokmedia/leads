@@ -3,7 +3,7 @@ import { ReceiptButton } from '@/components/ReceiptButton'
 import './signup.css'
 import { animateWindowClose } from './motion'
 import { apiFetch } from '@/features/auth/session'
-import { startGoogleLogin } from '@/features/auth/googleHandoff'
+import { GOOGLE_PHONE_LINK_SESSION, startGoogleLogin } from '@/features/auth/googleHandoff'
 import { createPortal } from 'react-dom'
 import { API_BASE_URL } from '@/config/api'
 import { notifyUserSessionChanged, useUserToken } from '@/features/auth/useUserToken'
@@ -641,10 +641,11 @@ export function PublicHeader() {
         const response = await requestApi('/auth/google/exchange', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, verifier }) })
         const payload = await response.json()
         if (!response.ok || !payload.success || !payload.token) throw new Error('Login exchange failed')
-        storeUserSession(payload.token, payload.data)
-        setIsMobileMenuOpen(false)
         const profile = payload.data
-        if (sessionStorage.getItem('pending_referral_code') || !profile.firstname || !profile.email || !profile.city || !profile.businessName || !profile.workType) navigate('/auth/mobile?flow=google', { replace: true })
+        if (profile.phoneNumber) storeUserSession(payload.token, profile)
+        else sessionStorage.setItem(GOOGLE_PHONE_LINK_SESSION, JSON.stringify({ token: payload.token, profile }))
+        setIsMobileMenuOpen(false)
+        if (sessionStorage.getItem('pending_referral_code') || !profile.phoneNumber || !profile.firstname || !profile.email || !profile.city || !profile.businessName || !profile.workType) navigate('/auth/mobile?flow=google', { replace: true })
         else { setAuthSuccess('Logged in successfully using Google.'); navigate('/', { replace: true }) }
       } catch { setAuthError('Unable to complete Google login. Please retry.'); navigate('/', { replace: true }) }
     })()

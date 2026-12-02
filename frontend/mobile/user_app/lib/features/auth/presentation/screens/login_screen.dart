@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:user_app/app/app_router.dart';
 import 'package:user_app/core/theme/app_text_styles.dart';
 import 'package:user_app/features/auth/presentation/widgets/auth_common_widgets.dart';
+
 import '../../shared/auth_providers.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -38,6 +39,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           onSuccess: (String token) {
             if (!mounted) return;
             final user = ref.read(authControllerProvider).user;
+            if (user?.phoneNumber?.trim().isNotEmpty != true) {
+              context.push(
+                AppRouter.verifyNumberPath,
+                extra: {'isGoogle': true, 'token': token},
+              );
+              return;
+            }
             context.go(
               user?.isProfileComplete == true
                   ? AppRouter.homePath

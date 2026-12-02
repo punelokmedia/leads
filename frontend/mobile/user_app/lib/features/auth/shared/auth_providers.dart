@@ -12,28 +12,35 @@ final secureStorageProvider = Provider((ref) => const FlutterSecureStorage());
 
 class AuthStateNotifier extends StateNotifier<bool> {
   final FlutterSecureStorage _storage;
+  int _sessionRevision = 0;
 
   AuthStateNotifier(this._storage) : super(false) {
     checkAuthStatus();
   }
 
   Future<void> checkAuthStatus() async {
+    final revision = _sessionRevision;
     final token = await _storage.read(key: 'auth_token');
+    if (!mounted || revision != _sessionRevision) return;
     state = token != null && token.isNotEmpty;
   }
 
-  void markSessionExpired() => state = false;
+  void markSessionExpired() {
+    _sessionRevision++;
+    state = false;
+  }
 
   // Updates the state and writes to storage
   Future<void> setLoggedIn(String token) async {
     await _storage.write(key: 'auth_token', value: token);
+    _sessionRevision++;
     state = true;
   }
 
   // Updates the state and deletes from storage
   Future<void> setLoggedOut() async {
     await _storage.delete(key: 'auth_token');
-    state = false;
+    markSessionExpired();
   }
 }
 

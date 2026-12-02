@@ -38,6 +38,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     final isLoading = ref.watch(editProfileIsLoadingProvider);
     final isUpdating = ref.watch(editProfileIsUpdatingProvider);
     final profile = ref.watch(editProfileDataProvider);
+    final error = ref.watch(editProfileErrorProvider);
     final obscure = ref.watch(editProfileObscurePasswordProvider);
     final notifier = ref.read(editProfileControllerProvider.notifier);
 
@@ -47,6 +48,24 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     ref.listen(editProfileErrorProvider, (_, err) {
       if (err != null) _snack(err);
     });
+
+    if (!isLoading && profile == null && error != null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('My Account')),
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(error),
+              FilledButton(
+                onPressed: notifier.loadProfile,
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     if (isLoading || profile == null) {
       return const Scaffold(
@@ -172,7 +191,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               SizedBox(height: 32.h),
               UpdateButton(
                 isLoading: isUpdating,
-                onTap: () => notifier.submitUpdate(() => context.pop()),
+                onTap: () => notifier.submitUpdate(() => context.pop(true)),
               ),
               SizedBox(height: 16.h),
             ],

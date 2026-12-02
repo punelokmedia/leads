@@ -663,10 +663,17 @@ class _PreviewHomeState extends State<PreviewHome> {
     ),
   );
 
-  void _editAccount() {
-    if (store.isLive && (store.profile['Full name'] ?? '').isEmpty) {
-      store.account?.call(context);
-      return;
+  Future<void> _editAccount(bool signedIn) async {
+    if (store.isLive) {
+      if (!signedIn) {
+        context.push(AppRouter.login);
+        return;
+      }
+      if ((store.profile['Full name'] ?? '').isEmpty) {
+        final saved = await context.push<bool>(AppRouter.editProfilePath);
+        if (saved == true && mounted) await store.refresh();
+        return;
+      }
     }
     Navigator.push(
       context,
@@ -677,7 +684,7 @@ class _PreviewHomeState extends State<PreviewHome> {
   Widget profile() => Consumer(
     builder: (context, ref, _) => NextLeadProfile(
       store: store,
-      onEdit: _editAccount,
+      onEdit: () => _editAccount(ref.read(isLoggedInProvider)),
       onWallet: () => setState(() => page = 2),
       onNotifications: () {
         store.markRead();
